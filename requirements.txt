@@ -1,0 +1,2 @@
+fal-client>=0.7
+certifi

@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Scratchpad</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><strong>Scratchpad</strong></div>
+  <button id="scratch-open" aria-pressed="true">Sketch</button>
+  <label class="project-label">Project<select id="projects"><option value="">Choose a project</option></select></label>
+  <button id="model-catalog-open">Fal Catalog</button>
+  <button id="bundle-import">Import project</button>
+  <input id="bundle-file" type="file" accept=".scratchpad.zip,.zip,application/zip" hidden>
+  <button id="settings-open">Settings</button>
+  <button id="trash-open">Trash</button>
+  <button id="expand">Expand</button>
+</header>
+<nav id="project-toolbar" class="toolbar" aria-label="Canvas navigation" hidden>
+  <button id="fit">Fit canvas</button><button id="zoom-out" aria-label="Zoom out">−</button>
+  <span id="zoom">80%</span><button id="zoom-in" aria-label="Zoom in">+</button>
+  <button id="recipes-open">+ Add recipe</button>
+  <select id="jump-to" aria-label="Focus a canvas card"><option value="">Focus a card…</option></select>
+  <span id="status" role="status">Open an image or the building sample to begin.</span>
+  <button id="history-open">Saved stages</button>
+  <button id="bundle-export">Share project</button>
+  <button id="trash-project">Move to Trash</button>
+</nav>
+<p id="error" role="alert" hidden></p>
+<button id="retry-save" hidden>Retry completed media download · local</button>
+<main id="scratchpad" aria-label="Scratchpad">
+  <div class="scratch-tools" role="group" aria-label="Sketch tools">
+    <button id="scratch-import">Open image</button>
+    <input id="scratch-file" type="file" accept="image/*" hidden>
+    <button id="scratch-pen" aria-pressed="true">Pen</button>
+    <button id="scratch-eraser" aria-pressed="false">Eraser</button>
+    <label>Color <input id="scratch-color" type="color" value="#202020"></label>
+    <label>Size <input id="scratch-size" type="range" min="2" max="64" value="8"></label>
+    <button id="scratch-clear" disabled>Clear sketch</button>
+    <button id="scratch-restore" disabled>Restore cleared sketch</button>
+    <button id="scratch-save" disabled>Save as Project</button>
+    <button id="scratch-render" disabled>Sketch to Render</button>
+  </div>
+  <div id="scratch-surface">
+    <div id="scratch-sheet">
+      <canvas id="scratch-canvas" width="1024" height="768" aria-label="Drawing canvas"></canvas>
+      <span id="scratch-empty">Draw or drop an image</span>
+    </div>
+  </div>
+  <div class="scratch-footer"><span id="scratch-status" role="status">Draft stays in this Desktop profile.</span>
+    <button id="text-start" disabled>Start with text</button>
+    <button id="sample">Open building sample as project</button></div>
+</main>
+<main id="viewport" aria-label="Workflow canvas" tabindex="0" hidden>
+  <div id="board">
+    <svg id="connections" aria-hidden="true"></svg>
+    <section class="node source-node" id="source-card" data-node="source">
+      <h1 class="node-title">Source <span class="port out"></span></h1>
+      <img id="source-preview" class="preview" alt="Source image" hidden>
+      <div id="source-empty" class="placeholder">Open an image to begin.</div>
+      <div class="node-body"><strong id="project-name">New project</strong><p id="dimensions"></p>
+        <button id="use-source">Use source directly</button>
+      </div>
+    </section>
+    <section class="node" id="render-a-card" data-node="a">
+      <h2 class="node-title"><span class="port in"></span>Render A<span id="badge-a" class="badge"></span><span class="port out"></span></h2>
+      <img id="preview-a" class="preview" alt="Render option A" hidden>
+      <div id="empty-a" class="placeholder">First direction</div>
+      <div class="node-body">
+        <label>Art direction<textarea id="prompt-a" rows="3">Photoreal daylight, restrained materials and clear detail. Preserve the source subject, proportions, composition and camera.</textarea></label>
+        <label>Model<select id="model-a" class="model"></select></label>
+        <div class="row"><button id="run-a" data-operation="render_a">Review Render A</button><button id="pick-a">Pick A</button></div>
+      </div>
+    </section>
+    <section class="node" id="render-b-card" data-node="b">
+      <h2 class="node-title"><span class="port in"></span>Render B<span id="badge-b" class="badge"></span><span class="port out"></span></h2>
+      <img id="preview-b" class="preview" alt="Render option B" hidden>
+      <div id="empty-b" class="placeholder">Second direction</div>
+      <div class="node-body">
+        <label>Art direction<textarea id="prompt-b" rows="3">Atmospheric low light, warm highlights and a muted cool palette. Preserve the source subject, proportions, composition and camera.</textarea></label>
+        <label>Model<select id="model-b" class="model"></select></label>
+        <div class="row"><button id="run-b" data-operation="render_b">Review Render B</button><button id="pick-b">Pick B</button></div>
+      </div>
+    </section>
+    <section class="node" id="selected-card" data-node="selected">
+      <h2 class="node-title"><span class="port in"></span>Selected result<span class="port out"></span></h2>
+      <img id="selected-preview" class="preview" alt="Selected image feeding the edit" hidden>
+      <div class="node-body"><strong id="selected-label">Source</strong>
+        <p>Choose A or B to set the image used by the mask and edit.</p>
+        <button id="mask-open">Paint or segment a mask</button>
+        <div class="row"><button id="selected-video">Video</button><button id="selected-mesh">3D</button></div>
+        <button id="selected-send">Send to recipe…</button>
+        <p id="mask-info">No selection saved.</p>
+      </div>
+    </section>
+    <section class="node" id="edit-card" data-node="edit">
+      <h2 class="node-title"><span class="port in"></span>Masked edit<span class="port out"></span></h2>
+      <div id="edit-comparison" class="comparison" hidden><img id="edit-before" alt="Selected render before edit"><img id="edit-after" alt="Masked edit result"></div>
+      <div id="empty-edit" class="placeholder">The selected render stays visible here until an edit finishes.</div>
+      <div class="node-body">
+        <label id="slider-label" hidden>Before / after<input id="slider" type="range" min="0" max="100" value="50"></label>
+        <label>Change<textarea id="prompt" rows="3">Change the selected surface to warm terracotta. Preserve the surrounding forms, edges, details and lighting.</textarea></label>
+        <label>Model<select id="model" class="model"></select></label>
+        <div class="row"><button id="edit" data-operation="edit">Review region change</button><button id="remove" data-operation="remove">Review object removal</button></div>
+        <details><summary>Cutouts</summary><label>Background model<select id="model-background"></select></label><button id="background" data-operation="background">Review background removal</button><button id="cutout" data-operation="cutout">Export masked cutout · local</button></details>
+      </div>
+    </section>
+    <section class="node" id="export-card" data-node="export">
+      <h2 class="node-title"><span class="port in"></span>Export</h2>
+      <img id="export-preview" class="preview" alt="Exported result" hidden>
+      <div class="node-body">
+        <label>Result<select id="export-stage"><option value="">Choose a completed result</option></select></label>
+        <button id="export" data-operation="export">Save PNG · local</button>
+        <label>Upscale model<select id="model-upscale"></select></label>
+        <button id="upscale" data-operation="upscale">Review upscale · 2×</button>
+        <a id="download" class="button" download hidden>Download PNG</a>
+        <p id="export-info">Export a selected render or a completed edit.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<footer id="project-footer" hidden><span id="catalog">Loading model catalog…</span><button id="refresh">Refresh models</button><span>Drag the background to pan · scroll to zoom · drag card titles to arrange</span></footer>
+<dialog id="scratch-save-dialog" aria-labelledby="scratch-save-title">
+  <form id="scratch-save-form">
+    <div class="dialog-header"><strong id="scratch-save-title">Save as Project</strong></div>
+    <label>Project name<input id="scratch-name" maxlength="100" required autofocus></label>
+    <label id="text-choice" hidden>Start with<select id="text-recipe"><option value="text-image">One image</option><option value="text-image-four">Four variations</option></select></label>
+    <div class="row"><button id="scratch-cancel" type="button">Cancel</button><button id="scratch-create">Save project</button></div>
+  </form>
+</dialog>
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <div class="dialog-header"><strong id="settings-title">Fal connection</strong><button id="settings-close">Close</button></div>
+  <p id="fal-status" role="status"></p>
+  <form id="fal-form" autocomplete="off">
+    <label>Fal API key<input id="fal-key" type="password" required maxlength="512" autocomplete="off" spellcheck="false"></label>
+    <p>Use a key with Fal’s API preset. Scratchpad checks it without generating media.</p>
+    <div class="row"><button id="fal-connect">Verify and save</button><button type="button" id="fal-disconnect">Disconnect</button></div>
+  </form>
+  <p><a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener noreferrer">Manage keys on Fal</a></p>
+</dialog>
+<dialog id="bundle-dialog" aria-labelledby="bundle-title">
+  <div class="dialog-header"><strong id="bundle-title">Share project</strong><button id="bundle-close">Close</button></div>
+  <p>Download a project bundle with the canvas, original image, masks, references, and saved results. The recipient opens it with Import project.</p>
+  <p>Fal keys and raw provider logs stay on this device.</p>
+  <button id="bundle-download">Download project bundle</button>
+</dialog>
+<dialog id="trash-dialog" aria-labelledby="trash-title">
+  <div class="dialog-header"><strong id="trash-title">Trash</strong><button id="trash-close" autofocus>Close</button></div>
+  <ul id="trash-list"></ul>
+  <p id="trash-empty" hidden>Trash is empty.</p>
+</dialog>
+<dialog id="trash-confirm" aria-labelledby="trash-confirm-title">
+  <div class="dialog-header"><strong id="trash-confirm-title">Move project to Trash?</strong></div>
+  <p id="trash-confirm-description"></p>
+  <form method="dialog" class="row"><button value="cancel" autofocus>Cancel</button><button value="move">Move to Trash</button></form>
+</dialog>
+<dialog id="mask-dialog">
+  <div class="dialog-header"><strong>Selection on the selected result</strong><button id="mask-close">Save and return to canvas</button></div>
+  <div class="mask-layout">
+    <aside>
+      <label>Find a region<input id="region" value="subject" placeholder="Chair, subject, facade, sky…"></label>
+      <label>Segmentation model<select id="model-segment"></select></label><button id="segment" data-operation="segment">Review segmentation</button>
+      <div class="row"><button id="paint" aria-pressed="true">Paint</button><button id="erase" aria-pressed="false">Erase</button><button id="undo">Undo</button></div>
+      <label>Brush size<input id="brush" type="range" min="2" max="160" value="32"></label>
+      <div class="row"><button id="clear">Clear</button><button id="invert">Invert</button></div>
+      <label class="button">Import mask<input id="mask-upload" type="file" accept="image/png" hidden></label>
+      <label>Saved selection<select id="masks"></select></label>
+      <label class="toggle"><input id="overlay" type="checkbox" checked> Show selection</label>
+      <p>Pink marks the region that can change. Each selected render keeps its own mask.</p>
+    </aside>
+    <div class="mask-image"><canvas id="canvas" aria-label="Paint a mask over the selected result"></canvas></div>
+  </div>
+</dialog>
+<dialog id="history-dialog">
+  <div class="dialog-header"><strong>Saved stages</strong><button id="history-close">Return to canvas</button></div>
+  <p>Completed runs stay here when you make another option. Choose a render to reconnect it to the edit.</p>
+  <div id="stages"></div>
+</dialog>
+<dialog id="recipes-dialog">
+  <div class="dialog-header"><strong>Add a recipe</strong><button id="recipes-close">Return to canvas</button></div>
+  <p id="recipe-link" hidden></p>
+  <div class="recipe-filters"><label>Find a recipe<input id="recipe-search" type="search" placeholder="Text to image, material, cutout…"></label><label>Purpose<select id="recipe-group"><option>All</option><option>Generate</option><option>Visualize</option><option>Edit</option><option>Deliver</option><option>Motion / 3D</option></select></label></div>
+  <div id="recipe-library"></div>
+</dialog>
+<dialog id="cost-dialog" aria-labelledby="cost-title">
+  <div class="dialog-header"><strong id="cost-title">Review Fal cost</strong></div>
+  <p id="cost-amount" role="status"></p>
+  <p id="cost-basis"></p>
+  <p id="cost-model"></p>
+  <p id="cost-check"></p>
+  <p><a id="cost-source" target="_blank" rel="noopener">Fal pricing</a></p>
+  <form method="dialog" class="row">
+    <button value="cancel" autofocus>Cancel</button><button id="cost-run" value="submit" disabled>Submit one Fal job</button>
+  </form>
+</dialog>
+<dialog id="model-catalog-dialog" aria-labelledby="model-catalog-title">
+  <div class="dialog-header"><strong id="model-catalog-title">Fal Catalog</strong><button id="model-catalog-close">Close</button></div>
+  <div class="recipe-filters">
+    <label>Find a model<input id="model-search" type="search" placeholder="Model name or endpoint" autofocus></label>
+    <label>Category<select id="model-category"></select></label>
+    <label id="model-compatible-label" class="toggle" hidden><input id="model-compatible" type="checkbox"> Compatible with this recipe</label>
+  </div>
+  <p id="model-count" role="status"></p>
+  <ul id="model-results"></ul>
+  <button id="model-more" hidden>Show more</button>
+</dialog>
+<dialog id="mesh-dialog" aria-labelledby="mesh-title">
+  <div class="dialog-header"><strong id="mesh-title">Inspect 3D model</strong><button id="mesh-close" autofocus>Return to canvas</button></div>
+  <div id="mesh-viewport"></div>
+  <p id="mesh-status" role="status"></p>
+  <div class="row"><button id="mesh-reset" disabled>Reset view</button><a id="mesh-download" class="button" download>Download GLB</a></div>
+</dialog>
+<script src="recipes.js"></script><script src="app.js"></script><script src="review.js"></script><script src="scratchpad.js"></script><script src="sharing.js"></script>
+</body></html>
