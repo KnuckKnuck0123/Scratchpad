@@ -48,7 +48,7 @@ def dispatch(action, query, data=None):
             if action == "project":
                 return workspace.poll(workspace.read(query["id"]))
             if action == "catalog":
-                catalog = json.loads((REPO / "catalog/fal_endpoint_catalog.json").read_text())
+                catalog = json.loads((REPO / "catalog/fal_endpoint_catalog.json").read_text(encoding="utf-8"))
                 return {"generated": catalog["generated_at"], "count": len(catalog["models"]),
                         "categories": catalog["categories"], "roles": catalog["roles"],
                         "recipe_models": available_models(catalog),

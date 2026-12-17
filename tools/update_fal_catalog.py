@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
+import ssl
 from typing import Callable
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -78,12 +80,23 @@ def collect_models(fetch_page: Callable[[str | None], object]) -> list[dict]:
     return [by_id[key] for key in sorted(by_id, key=str.casefold)]
 
 
+def _ssl_context():
+    bundle = os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE")
+    if not bundle:
+        try:
+            import certifi
+            bundle = certifi.where()
+        except ImportError:
+            bundle = None
+    return ssl.create_default_context(cafile=bundle) if bundle else ssl.create_default_context()
+
+
 def fetch_page(cursor: str | None) -> dict:
     params = {"limit": 100, "status": "active"}
     if cursor:
         params["cursor"] = cursor
     request = Request(f"{API_URL}?{urlencode(params)}", headers={"Accept": "application/json"})
-    with urlopen(request, timeout=45) as response:
+    with urlopen(request, timeout=45, context=_ssl_context()) as response:
         return json.load(response)
 
 

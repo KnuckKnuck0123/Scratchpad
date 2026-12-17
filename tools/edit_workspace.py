@@ -610,7 +610,8 @@ class Workspace:
                      aspect_ratio="auto", extra_arguments=json.dumps({"output_format": "png"}))
             else:
                 node(1, "LoadImage", image=source)
-                node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=data.get("prompt", "").strip(),
+                pbr_prompt = (data.get("prompt") or "").strip() or "main surface material"
+                node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=pbr_prompt,
                      image_1=["1", 0], seed=seed, aspect_ratio="auto",
                      extra_arguments=json.dumps({"output_format": "png"}))
             node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)

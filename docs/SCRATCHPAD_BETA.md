@@ -17,20 +17,20 @@ uv pip install --python $python -r requirements.txt
 & $python .\tools\install_studio.py --comfy-root $comfy
 ```
 
-macOS (Terminal):
+macOS (Apple Silicon Terminal):
 
 ```sh
-comfy='/path/to/ComfyUI'
+comfy="$HOME/Documents/ComfyUI"
 python="$comfy/.venv/bin/python"
 uv pip install --python "$python" -r requirements.txt
 "$python" ./tools/install_studio.py --comfy-root "$comfy"
 ```
 
-> If your ComfyUI Python environment uses `pip` instead of `uv`, run `python -m pip install -r requirements.txt` with that same Python executable before running `tools/install_studio.py`.
+> On macOS ComfyUI Desktop, `install_studio.py` accepts either a standalone folder containing `main.py` or a ComfyUI Desktop user folder containing `custom_nodes/` (such as `~/Documents/ComfyUI`). If your ComfyUI Python environment uses `pip` instead of `uv`, run `"$python" -m pip install -r requirements.txt` with that same Python executable before running `tools/install_studio.py`.
 
 4. `install_studio.py` installs Scratchpad into `custom_nodes/scratchpad` (replacing any legacy `custom_nodes/grw-edit-studio` folder while keeping your saved projects intact). Reopen ComfyUI Desktop, click **Scratchpad** in the sidebar, and choose **Open Scratchpad**.
 
-The macOS build targets Apple Silicon ComfyUI Desktop. Windows installation and execution are actively verified; macOS native Keychain behavior still benefits from tester feedback.
+Both Windows and macOS (`darwin`) platforms—including Credential Manager / macOS Keychain bindings, SSL certificates (`certifi`), `Cmd+Z` / `Cmd+Shift+Z` shortcuts, trackpad pinch zoom, and ComfyUI Desktop user-folder installation—are covered in the test suite.
 
 ## Connect to Fal
 

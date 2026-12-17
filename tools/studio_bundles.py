@@ -108,6 +108,7 @@ def stage_data(stage):
                               "recipe_id": lambda value: identifier(value) if value else None,
                               "preview_file": filename, "reference_file": filename, "batch_id": identifier, "variation": integer,
                               "outside_changed_pixels": integer, "endpoint": lambda value: text(value) if value else None,
+                              "map_type": text,
                               "observed": lambda value: shape(value, observed),
                               "requested": lambda value: shape(value, requested), "estimate_usd": number})}
     return result

@@ -15,8 +15,9 @@
 
 ## Deploy & Verification
 - **Deploy:**
-  `c:\Users\nknuckles\Documents\ComfyUI-Installs\Comfy\ComfyUI\.venv\Scripts\python.exe scratchpad\tools\install_studio.py --comfy-root c:\Users\nknuckles\Documents\ComfyUI-Installs\Comfy\ComfyUI`
+  - Windows: `<comfy-root>\.venv\Scripts\python.exe tools\install_studio.py --comfy-root <comfy-root>`
+  - macOS: `<comfy-root>/.venv/bin/python tools/install_studio.py --comfy-root <comfy-root>`
   Frontend HTML/CSS/JS changes take effect on browser reload; Python backend changes require restarting ComfyUI Desktop.
 - **JS Check:** Run `node --check` on every `.js` file in `web/edit_workspace/` (excluding `mesh-viewer.bundle.js`) and `web/comfy_extension/edit_studio.js`.
-- **Tests:** `Push-Location scratchpad; ..\Comfy\ComfyUI\.venv\Scripts\python.exe -m pytest tests -q`
+- **Tests:** Run `<python> -m pytest tests -q` from the `scratchpad` repo root.
 - **Live QA:** Verify `http://127.0.0.1:8188/edit-workspace/` read-only with zero console/HTTP errors and zero paid submissions.

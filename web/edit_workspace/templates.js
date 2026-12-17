@@ -245,8 +245,8 @@ window.saveCurrentCanvasAsTemplate = async function saveCurrentCanvasAsTemplate(
 
   const dialog = $("save-template-dialog");
   if (dialog) {
-    const titleInput = $("save-template-title");
-    const descInput = $("save-template-description");
+    const titleInput = $("save-template-title-input") || $("save-template-title");
+    const descInput = $("save-template-desc") || $("save-template-description");
     if (titleInput) titleInput.value = defaultTitle;
     if (descInput) descInput.value = "";
     dialog.returnValue = "";

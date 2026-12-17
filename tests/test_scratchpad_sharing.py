@@ -84,3 +84,169 @@ def test_fal_key_only_routes_bound_prompt(monkeypatch):
     keys.read = lambda: ""
     with pytest.raises(ValueError, match="Connect your Fal API key"):
         credentials.bind("disconnected")
+
+
+def test_macos_studio_credentials_import_and_keychain_lifecycle(monkeypatch):
+    import ctypes
+    import importlib.util
+    from types import SimpleNamespace
+
+    # Verify studio_credentials imports cleanly on darwin without ctypes.wintypes
+    spec = importlib.util.spec_from_file_location(
+        "studio_credentials_darwin",
+        Path(__file__).resolve().parents[1] / "tools/studio_credentials.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(ctypes, "wintypes", None, raising=False)
+    spec.loader.exec_module(module)
+
+    assert module.Credential is None
+    assert module.WindowsKeyStore.supported is False
+    assert module.MacKeyStore.supported is True
+    assert isinstance(module.FalCredentials().store, module.MacKeyStore)
+    registry = module.ProviderRegistry()
+    assert isinstance(registry.gemini_store, module.MacKeyStore)
+    assert isinstance(registry.llm_store, module.MacKeyStore)
+
+    # Mock Security.framework and CoreFoundation.framework for MacKeyStore read/write/disconnect
+    handles = {}
+    next_handle = 100
+    released = []
+    keychain_items = {}
+
+    def alloc(obj):
+        nonlocal next_handle
+        next_handle += 1
+        handles[next_handle] = obj
+        return next_handle
+
+    class FakeFn:
+        def __init__(self, impl):
+            self.impl = impl
+            self.argtypes = ()
+            self.restype = None
+
+        def __call__(self, *args):
+            return self.impl(*args)
+
+    def cf_string(alloc_ref, raw, encoding):
+        return alloc(raw.decode("utf-8"))
+
+    def cf_data_create(alloc_ref, ptr, length):
+        raw = ctypes.string_at(ptr.value if hasattr(ptr, "value") else ptr, length)
+        return alloc(raw)
+
+    def cf_data_len(ref_val):
+        key = ref_val.value if hasattr(ref_val, "value") else ref_val
+        return len(handles[key])
+
+    def cf_data_ptr(ref_val):
+        key = ref_val.value if hasattr(ref_val, "value") else ref_val
+        data = handles[key]
+        buf = ctypes.create_string_buffer(data)
+        handles[f"_buf_{key}"] = buf
+        return ctypes.addressof(buf)
+
+    def cf_dict_create(alloc_ref, keys_arr, vals_arr, count, kc, vc):
+        return alloc({handles[keys_arr[i]]: handles[vals_arr[i]] for i in range(count)})
+
+    def cf_release(ref_val):
+        released.append(ref_val)
+
+    def sec_copy_matching(query_ref, out_ptr):
+        query = handles[query_ref]
+        ident = (query["service"], query["account"])
+        if ident not in keychain_items:
+            return module.MacKeyStore.missing
+        data_ref = alloc(keychain_items[ident])
+        ctypes.cast(out_ptr, ctypes.POINTER(ctypes.c_void_p))[0] = data_ref
+        return 0
+
+    def sec_add(attrs_ref, res):
+        attrs = handles[attrs_ref]
+        ident = (attrs["service"], attrs["account"])
+        if ident in keychain_items:
+            return module.MacKeyStore.duplicate
+        keychain_items[ident] = attrs["value_data"]
+        return 0
+
+    def sec_update(query_ref, update_ref):
+        query = handles[query_ref]
+        ident = (query["service"], query["account"])
+        if ident not in keychain_items:
+            return module.MacKeyStore.missing
+        keychain_items[ident] = handles[update_ref]["value_data"]
+        return 0
+
+    sec_symbols = {
+        "kSecClass": alloc("sec_class"),
+        "kSecClassGenericPassword": alloc("generic_password"),
+        "kSecAttrService": alloc("service"),
+        "kSecAttrAccount": alloc("account"),
+        "kSecReturnData": alloc("return_data"),
+        "kSecMatchLimit": alloc("match_limit"),
+        "kSecMatchLimitOne": alloc("one"),
+        "kSecValueData": alloc("value_data"),
+    }
+    cf_symbols = {
+        "kCFBooleanTrue": alloc(True),
+        "kCFTypeDictionaryKeyCallBacks": ctypes.c_byte(0),
+        "kCFTypeDictionaryValueCallBacks": ctypes.c_byte(0),
+    }
+
+    fake_sec = SimpleNamespace(
+        SecItemCopyMatching=FakeFn(sec_copy_matching),
+        SecItemAdd=FakeFn(sec_add),
+        SecItemUpdate=FakeFn(sec_update),
+        _symbols=sec_symbols,
+    )
+    fake_cf = SimpleNamespace(
+        CFStringCreateWithCString=FakeFn(cf_string),
+        CFDataCreate=FakeFn(cf_data_create),
+        CFDataGetLength=FakeFn(cf_data_len),
+        CFDataGetBytePtr=FakeFn(cf_data_ptr),
+        CFDictionaryCreate=FakeFn(cf_dict_create),
+        CFRelease=FakeFn(cf_release),
+        _symbols=cf_symbols,
+    )
+
+    real_in_dll = ctypes.c_void_p.in_dll
+    real_byte_in_dll = ctypes.c_byte.in_dll
+
+    def fake_void_in_dll(cls, lib, name):
+        return ctypes.c_void_p(lib._symbols[name])
+
+    def fake_byte_in_dll(cls, lib, name):
+        return lib._symbols[name]
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda path: fake_sec if "Security" in path else fake_cf)
+    monkeypatch.setattr(ctypes.c_void_p, "in_dll", classmethod(fake_void_in_dll))
+    monkeypatch.setattr(ctypes.c_byte, "in_dll", classmethod(fake_byte_in_dll))
+    assert real_in_dll is not None and real_byte_in_dll is not None
+
+    store = module.MacKeyStore(account="Fal API key")
+    assert store.read() is None
+    store.write("fal-mac-test-key-1234")
+    assert store.read() == "fal-mac-test-key-1234"
+    store.write("fal-mac-test-key-updated")
+    assert store.read() == "fal-mac-test-key-updated"
+    store.write("")
+    assert keychain_items[("Scratchpad", "Fal API key")] == b"disconnected"
+    assert store.read() == ""
+    assert released
+
+
+def test_install_studio_supports_macos_desktop_user_folder(tmp_path):
+    import install_studio
+
+    macos_desktop_dir = tmp_path / "ComfyUI"
+    (macos_desktop_dir / "custom_nodes").mkdir(parents=True)
+    install_studio.install(macos_desktop_dir)
+    assert (macos_desktop_dir / "custom_nodes/scratchpad/__init__.py").is_file()
+    assert (macos_desktop_dir / "custom_nodes/scratchpad/studio/tools/studio_credentials.py").is_file()
+
+    invalid_dir = tmp_path / "EmptyDir"
+    invalid_dir.mkdir()
+    with pytest.raises(ValueError, match="main.py or custom_nodes"):
+        install_studio.install(invalid_dir)

@@ -550,6 +550,10 @@ def test_vision_and_pbr_graphs_and_multimap_poll(tmp_path):
     )
     assert set(pbr_ext_graph) == {"1", "4", "9", "10"}
     assert pbr_ext_graph["4"]["inputs"]["image_1"] == ["1", 0]
+    assert pbr_ext_graph["4"]["inputs"]["prompt"] == "main surface material"
+    recipes_doc = json.loads((Path(__file__).resolve().parents[1] / "catalog/studio_recipes.json").read_text(encoding="utf-8"))
+    pbr_recipe = next(r for r in recipes_doc["recipes"] if r["id"] == "pbr-extract")
+    assert pbr_recipe["prompt"].strip()
 
     # Run + poll multi-map pbr_text
     workspace.output.mkdir(exist_ok=True)

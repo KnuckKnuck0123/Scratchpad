@@ -4,6 +4,7 @@ import base64
 import io
 import json
 from pathlib import Path
+import re
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPSHandler, Request, build_opener
 
@@ -166,13 +167,30 @@ def upload(client, image):
     return client.upload(buffer.getvalue(), "image/png", file_name="scratchpad-input.png")
 
 
+def _sanitize_provider_detail(text):
+    cleaned = re.sub(r"https?://\S+", "[url]", str(text or ""))
+    cleaned = re.sub(r"(?i)\b(?:key|token|authorization)\b\s*[:=]\s*\S+", "[redacted]", cleaned)
+    cleaned = " ".join(cleaned.split())
+    return cleaned[:220]
+
+
 def provider_result(client, endpoint, arguments):
     try:
         return client.submit(endpoint, arguments=arguments).get()
     except Exception as error:
         status = getattr(error, "status_code", None)
         suffix = f" (HTTP {status})" if isinstance(status, int) else ""
-        raise RuntimeError("Fal could not complete the Scratchpad request" + suffix + ".") from None
+        detail = ""
+        if isinstance(status, int) and 400 <= status < 500:
+            raw_detail = ""
+            response = getattr(error, "response", None)
+            if response is not None:
+                raw_detail = getattr(response, "text", "") or ""
+            if not raw_detail:
+                raw_detail = str(error)
+            detail = _sanitize_provider_detail(raw_detail)
+        extra = f": {detail}" if detail else ""
+        raise RuntimeError("Fal could not complete the Scratchpad request" + suffix + "." + extra) from None
 
 
 def _tensor_to_png_b64(image):

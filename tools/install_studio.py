@@ -19,9 +19,9 @@ STUDIO_FILES = (
 
 
 def install(comfy_root):
-    comfy_root = comfy_root.resolve()
-    if not (comfy_root / "main.py").is_file():
-        raise ValueError("Choose the ComfyUI directory containing main.py.")
+    comfy_root = Path(comfy_root).expanduser().resolve()
+    if not ((comfy_root / "main.py").is_file() or (comfy_root / "custom_nodes").is_dir()):
+        raise ValueError("Choose the ComfyUI directory containing main.py or custom_nodes.")
     extension = comfy_root / "custom_nodes/scratchpad"
     legacy = comfy_root / "custom_nodes/grw-edit-studio"
     if legacy.is_dir() and not legacy.is_symlink():

@@ -153,3 +153,24 @@ def test_sam2_combined_mask_and_patina_map_types_with_resize(monkeypatch):
     out_pbr, out_pbr_meta = node.render("fal-ai/patina/material", "concrete", "{}")
     assert out_pbr.shape == (3, 48, 48, 3)
     assert json.loads(out_pbr_meta) == {"map_types": ["basecolor", "normal", "map_3"]}
+
+
+def test_provider_result_sanitizes_4xx_validation_detail():
+    class FakeErr(Exception):
+        def __init__(self):
+            self.status_code = 422
+            self.response = SimpleNamespace(
+                text='{"detail":"Field prompt required at https://fal.ai/schema key=secret-123"}'
+            )
+
+    class FakeClient:
+        def submit(self, endpoint, arguments=None):
+            raise FakeErr()
+
+    with pytest.raises(RuntimeError) as exc:
+        scratchpad_nodes.provider_result(FakeClient(), "fal-ai/patina/material/extract", {})
+    msg = str(exc.value)
+    assert "(HTTP 422)" in msg
+    assert "Field prompt required" in msg
+    assert "https://fal.ai" not in msg
+    assert "secret-123" not in msg

@@ -3,28 +3,34 @@
 from contextlib import ExitStack
 from configparser import ConfigParser, Error as ConfigError
 import ctypes
-from ctypes import wintypes
 from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
 import re
+import ssl
 import sys
 from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 
-class Credential(ctypes.Structure):
-    _fields_ = [
-        ("flags", wintypes.DWORD), ("type", wintypes.DWORD),
-        ("target", wintypes.LPWSTR), ("comment", wintypes.LPWSTR),
-        ("written", wintypes.FILETIME), ("size", wintypes.DWORD),
-        ("blob", ctypes.POINTER(ctypes.c_ubyte)), ("persist", wintypes.DWORD),
-        ("attribute_count", wintypes.DWORD), ("attributes", ctypes.c_void_p),
-        ("alias", wintypes.LPWSTR), ("username", wintypes.LPWSTR),
-    ]
+if sys.platform == "win32":
+    from ctypes import wintypes
+
+    class Credential(ctypes.Structure):
+        _fields_ = [
+            ("flags", wintypes.DWORD), ("type", wintypes.DWORD),
+            ("target", wintypes.LPWSTR), ("comment", wintypes.LPWSTR),
+            ("written", wintypes.FILETIME), ("size", wintypes.DWORD),
+            ("blob", ctypes.POINTER(ctypes.c_ubyte)), ("persist", wintypes.DWORD),
+            ("attribute_count", wintypes.DWORD), ("attributes", ctypes.c_void_p),
+            ("alias", wintypes.LPWSTR), ("username", wintypes.LPWSTR),
+        ]
+else:
+    wintypes = None
+    Credential = None
 
 
 class WindowsKeyStore:
@@ -81,6 +87,8 @@ class MacKeyStore:
         self.account = account
 
     def _query(self, key=None):
+        if not self.supported:
+            raise ValueError("macOS Keychain is only available on macOS.")
         security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
         core = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
         ref, index, status = ctypes.c_void_p, ctypes.c_long, ctypes.c_int32
@@ -120,7 +128,11 @@ class MacKeyStore:
                         "kSecAttrService": string("Scratchpad"),
                         "kSecAttrAccount": string(self.account)}
             if key is None:
-                query = dictionary({**identity, "kSecReturnData": ref.in_dll(core, "kCFBooleanTrue").value})
+                query = dictionary({
+                    **identity,
+                    "kSecReturnData": ref.in_dll(core, "kCFBooleanTrue").value,
+                    "kSecMatchLimit": ref.in_dll(security, "kSecMatchLimitOne").value,
+                })
                 output = ref()
                 result = security.SecItemCopyMatching(query, ctypes.byref(output))
                 if result == self.missing:
@@ -128,12 +140,13 @@ class MacKeyStore:
                 if result != 0:
                     raise ValueError("macOS Keychain could not read the Scratchpad key.")
                 retain(output)
-                data = ctypes.string_at(core.CFDataGetBytePtr(output), core.CFDataGetLength(output))
+                length = core.CFDataGetLength(output)
+                data = ctypes.string_at(core.CFDataGetBytePtr(output), length) if length else b""
                 return "" if data == self.disconnected else data.decode("ascii")
             encoded = key.encode("ascii") or self.disconnected
             buffer = ctypes.create_string_buffer(encoded)
             try:
-                value = {"kSecValueData": retain(core.CFDataCreate(None, buffer, len(encoded)))}
+                value = {"kSecValueData": retain(core.CFDataCreate(None, ctypes.cast(buffer, ref), len(encoded)))}
                 result = security.SecItemUpdate(dictionary(identity), dictionary(value))
                 if result == self.missing:
                     result = security.SecItemAdd(dictionary({**identity, **value}), None)
@@ -151,6 +164,17 @@ class MacKeyStore:
         self._query(key)
 
 
+def _ssl_context():
+    bundle = os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE")
+    if not bundle:
+        try:
+            import certifi
+            bundle = certifi.where()
+        except ImportError:
+            bundle = None
+    return ssl.create_default_context(cafile=bundle) if bundle else ssl.create_default_context()
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, file, code, message, headers, newurl):
         return None
@@ -161,7 +185,7 @@ def verify_key(key):
         raise ValueError("Paste a Fal API key created with the API preset.")
     request = Request("https://api.fal.ai/v1/models?limit=1", headers={"Authorization": f"Key {key}"})
     try:
-        with build_opener(NoRedirect()).open(request, timeout=10):
+        with build_opener(NoRedirect(), HTTPSHandler(context=_ssl_context())).open(request, timeout=10):
             pass
     except HTTPError as error:
         if error.code in (401, 403):
@@ -258,7 +282,7 @@ def verify_gemini_key(key):
         headers={"x-goog-api-key": key},
     )
     try:
-        with build_opener(NoRedirect()).open(request, timeout=10):
+        with build_opener(NoRedirect(), HTTPSHandler(context=_ssl_context())).open(request, timeout=10):
             pass
     except HTTPError as error:
         if error.code in (400, 401, 403):
@@ -273,7 +297,7 @@ def verify_llm_endpoint(base_url, key=None):
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     request = Request(f"{cleaned}/models", headers=headers)
     try:
-        with build_opener(NoRedirect()).open(request, timeout=10):
+        with build_opener(NoRedirect(), HTTPSHandler(context=_ssl_context())).open(request, timeout=10):
             pass
     except HTTPError as error:
         if error.code in (401, 403):

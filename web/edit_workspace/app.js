@@ -841,7 +841,8 @@ viewport.addEventListener("wheel", (event) => {
   if (event.target.closest("textarea,select,.inspector")) return;
   event.preventDefault();
   const rect = viewport.getBoundingClientRect();
-  zoomAt(view.zoom * Math.exp(-event.deltaY * 0.001), event.clientX - rect.left, event.clientY - rect.top);
+  const zoomFactor = event.ctrlKey ? 0.008 : 0.001;
+  zoomAt(view.zoom * Math.exp(-event.deltaY * zoomFactor), event.clientX - rect.left, event.clientY - rect.top);
 }, { passive: false });
 viewport.onpointerdown = (event) => {
   if (spaceDown && event.button === 0) {

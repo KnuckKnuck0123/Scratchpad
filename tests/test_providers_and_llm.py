@@ -61,13 +61,13 @@ def test_verify_gemini_key_and_llm_endpoint(monkeypatch):
         return SimpleNamespace(open=open_req)
 
     monkeypatch.setattr(studio_credentials, "build_opener", fake_opener)
-    verify_gemini_key("AIzaSyFakeTestKey1234567890")
+    verify_gemini_key("synthetic-gemini-key-123456")
     assert seen[-1][0] == "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"
-    assert seen[-1][1]["X-goog-api-key"] == "AIzaSyFakeTestKey1234567890"
+    assert seen[-1][1]["X-goog-api-key"] == "synthetic-gemini-key-123456"
 
     # Reject remote HTTP and remote HTTPS without key
     with pytest.raises(ValueError, match="https"):
-        verify_llm_endpoint("http://api.example.com/v1", key="sk-test-key-1234")
+        verify_llm_endpoint("http://api.example.com/v1", key="synthetic-llm-key-1234")
     with pytest.raises(ValueError, match="API key"):
         verify_llm_endpoint("https://api.example.com/v1", key=None)
 
@@ -77,9 +77,9 @@ def test_verify_gemini_key_and_llm_endpoint(monkeypatch):
     assert "Authorization" not in seen[-1][1]
 
     # Remote HTTPS sends Bearer key
-    verify_llm_endpoint("https://openrouter.ai/api/v1", key="sk-or-test-key-1234")
+    verify_llm_endpoint("https://openrouter.ai/api/v1", key="synthetic-openrouter-key-1234")
     assert seen[-1][0] == "https://openrouter.ai/api/v1/models"
-    assert seen[-1][1]["Authorization"] == "Bearer sk-or-test-key-1234"
+    assert seen[-1][1]["Authorization"] == "Bearer synthetic-openrouter-key-1234"
 
     # 401 surfaces clear error
     def reject_opener(*handlers):
@@ -89,7 +89,7 @@ def test_verify_gemini_key_and_llm_endpoint(monkeypatch):
 
     monkeypatch.setattr(studio_credentials, "build_opener", reject_opener)
     with pytest.raises(ValueError, match="Gemini rejected"):
-        verify_gemini_key("AIzaSyFakeTestKey1234567890")
+        verify_gemini_key("synthetic-gemini-key-123456")
 
 
 def test_provider_registry_status_isolation_and_per_job_binding(tmp_path, monkeypatch):
@@ -116,7 +116,7 @@ def test_provider_registry_status_isolation_and_per_job_binding(tmp_path, monkey
     }
 
     # Configure Gemini & Ollama; ensure no secret hits disk config
-    registry.configure_gemini(key="AIzaSyFakeKey1234567890", verify=False)
+    registry.configure_gemini(key="synthetic-gemini-key-123456", verify=False)
     registry.configure_llm(base_url="http://localhost:11434/v1", model="llama3.2", verify=False)
     status = registry.status()
     assert status["gemini"] == {"source": "scratchpad", "configured": True}
@@ -126,11 +126,11 @@ def test_provider_registry_status_isolation_and_per_job_binding(tmp_path, monkey
         "base_url": "http://localhost:11434/v1",
         "model": "llama3.2",
     }
-    assert "AIza" not in cfg_path.read_text(encoding="utf-8")
+    assert "synthetic-gemini-key" not in cfg_path.read_text(encoding="utf-8")
 
     # Per-job bindings
     assert registry.bind_gemini("job-1")
-    assert registry.gemini_key("job-1") == "AIzaSyFakeKey1234567890"
+    assert registry.gemini_key("job-1") == "synthetic-gemini-key-123456"
     with pytest.raises(ValueError, match="cost review"):
         registry.gemini_key("other-job")
     registry.release_gemini("job-1")
@@ -143,7 +143,7 @@ def test_provider_registry_status_isolation_and_per_job_binding(tmp_path, monkey
 
     # Env fallback when store returns None
     gem_store.value = None
-    monkeypatch.setenv("GEMINI_API_KEY", "AIzaEnvFallbackKey123456")
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-env-key-123456")
     assert registry.status()["gemini"] == {"source": "env", "configured": True}
 
     # Disconnect sets store to "" and clears ollama config
@@ -183,14 +183,14 @@ def test_available_models_and_cost_estimates_for_gemini_and_llm():
 
 
 def test_llm_partner_and_gemini_generate_nodes_with_mock_http(monkeypatch):
-    gem_store = MemoryKeyStore("AIzaFakeGeminiNodeKey1234")
-    llm_store = MemoryKeyStore("sk-fake-llm-key-1234")
+    gem_store = MemoryKeyStore("synthetic-gemini-node-key-1234")
+    llm_store = MemoryKeyStore("synthetic-llm-key-1234")
     registry = ProviderRegistry(
         fal_credentials=FalCredentials(store=MemoryKeyStore()),
         gemini_store=gem_store,
         llm_store=llm_store,
     )
-    registry.configure_llm(base_url="https://api.example.com/v1", model="gpt-4o-mini", key="sk-fake-llm-key-1234", verify=False)
+    registry.configure_llm(base_url="https://api.example.com/v1", model="gpt-4o-mini", key="synthetic-llm-key-1234", verify=False)
     registry.bind_gemini("p1")
     registry.bind_llm("p1")
     monkeypatch.setitem(sys.modules, "comfy_execution.utils", SimpleNamespace(
@@ -222,13 +222,13 @@ def test_llm_partner_and_gemini_generate_nodes_with_mock_http(monkeypatch):
     partner = classes["ScratchpadLLMPartner"]()
     (text_out,) = partner.think("gemini", "gemini-2.5-flash", "Material Palette", "Suggest facade materials", image=img_tensor)
     assert "limestone" in text_out
-    assert calls[-1][2]["x-goog-api-key"] == "AIzaFakeGeminiNodeKey1234"
+    assert calls[-1][2]["x-goog-api-key"] == "synthetic-gemini-node-key-1234"
 
     # 2. OpenAI-compatible LLM partner without image
     (llm_out,) = partner.think("llm", "openai-compatible", "Architectural Critique", "Critique massing")
     assert llm_out == "Local/remote LLM critique response"
     assert calls[-1][0] == "https://api.example.com/v1/chat/completions"
-    assert calls[-1][2]["Authorization"] == "Bearer sk-fake-llm-key-1234"
+    assert calls[-1][2]["Authorization"] == "Bearer synthetic-llm-key-1234"
 
     # 3. Gemini direct image generation
     gen = classes["ScratchpadGeminiGenerate"]()
@@ -240,7 +240,7 @@ def test_llm_partner_and_gemini_generate_nodes_with_mock_http(monkeypatch):
 def test_workspace_llm_partner_ollama_and_text_bundle_roundtrip(tmp_path):
     registry = ProviderRegistry(
         fal_credentials=FalCredentials(store=MemoryKeyStore()),
-        gemini_store=MemoryKeyStore("AIzaFakeGeminiKey123456"),
+        gemini_store=MemoryKeyStore("synthetic-gemini-key-123456"),
         llm_store=MemoryKeyStore(),
         config_path=tmp_path / ".scratchpad_providers.json",
     )
