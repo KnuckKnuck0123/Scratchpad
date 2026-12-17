@@ -5,10 +5,11 @@
 **The open-source, BYOK, Glass Box creative canvas inside ComfyUI Desktop.**  
 *An open alternative to closed cloud canvas tools like xFigura & Fuser.ai — zero subscription markup, native OS Keychain security, and one-click **Open in ComfyUI** graphs.*
 
+[![Release](https://img.shields.io/github/v/release/KnuckKnuck0123/Scratchpad?include_prereleases&label=Release&color=2ea043)](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](LICENSE)
 [![Platform: Windows & macOS](https://img.shields.io/badge/Platform-Windows%20%7C%20Apple%20Silicon%20macOS-1f6feb.svg)](#quick-install)
 [![ComfyUI Desktop](https://img.shields.io/badge/ComfyUI-Desktop%20Extension-2ea043.svg)](#quick-install)
-[![Models: 1,466 Fal Endpoints](https://img.shields.io/badge/Fal%20Catalog-1%2C466%20Models-8957e5.svg)](#what-it-can-do)
+[![Models: 1,466 Fal Endpoints](https://img.shields.io/badge/Fal%20Catalog-1%2C466%20Models-8957e5.svg)](#visual-showcase)
 [![Security: BYOK Keychain](https://img.shields.io/badge/BYOK-OS%20Keychain%20Only-f0883e.svg)](#byok-security--privacy)
 
 </div>
@@ -105,36 +106,42 @@ Extract architectural geometry passes and physically based textures directly ins
 - [ComfyUI Desktop](https://github.com/Comfy-Org/Comfy-Desktop) (Windows or Apple Silicon macOS) installed and launched at least once.
 - Close ComfyUI Desktop before running the installer.
 
-### Option A — Windows (PowerShell)
+### Option 1 — 1-Click Installer (Recommended for Windows & macOS)
 
-1. Clone this repo (or extract a release ZIP) and open PowerShell inside the `Scratchpad` folder.
-2. Set `$comfy` to your ComfyUI backend folder (contains `main.py` and `custom_nodes`):
+1. Download **`scratchpad-v1.0.0-beta.1.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
+2. Double-click the setup script for your OS:
+   - **Windows:** double-click **`install.bat`**
+   - **macOS (Apple Silicon):** double-click **`install.command`** *(if Gatekeeper asks, right-click → **Open**)*
+3. The script automatically finds your ComfyUI Desktop folder, installs `fal-client` + `certifi` into ComfyUI's Python environment, and installs Scratchpad into `custom_nodes/scratchpad`.
+4. Restart **ComfyUI Desktop**, click **Scratchpad** in the sidebar → **Open Scratchpad**.
 
+### Option 2 — ComfyUI Manager (`Install via Git URL`)
+
+1. Open **ComfyUI Manager → Install via Git URL**.
+2. Paste `https://github.com/KnuckKnuck0123/Scratchpad` and restart ComfyUI Desktop.
+
+*(Or `git clone https://github.com/KnuckKnuck0123/Scratchpad.git` inside `custom_nodes/` and install `requirements.txt` into ComfyUI's Python environment.)*
+
+<details>
+<summary>Option 3 — Manual / CLI Install (Auto-Detecting)</summary>
+
+Windows (PowerShell):
 ```powershell
-$comfy = 'C:\path\to\ComfyUI'
-$python = "$comfy\.venv\Scripts\python.exe"
-uv pip install --python $python -r requirements.txt
-& $python .\tools\install_studio.py --comfy-root $comfy
+& 'C:\path\to\ComfyUI\.venv\Scripts\python.exe' .\tools\install_studio.py --install-deps
 ```
 
-### Option B — macOS (Apple Silicon Terminal)
-
-1. Clone this repo (or extract a release ZIP) and open Terminal inside the `Scratchpad` folder.
-2. Point `comfy` at your ComfyUI user folder (`~/Documents/ComfyUI` for ComfyUI Desktop, or your standalone ComfyUI folder) and your ComfyUI Python executable:
-
+macOS (Terminal):
 ```sh
-comfy="$HOME/Documents/ComfyUI"
-python="$comfy/.venv/bin/python"
-uv pip install --python "$python" -r requirements.txt
-"$python" ./tools/install_studio.py --comfy-root "$comfy"
+"$HOME/Documents/ComfyUI/.venv/bin/python" ./tools/install_studio.py --install-deps
 ```
 
-> **Note:** On macOS ComfyUI Desktop, `install_studio.py` supports user directories containing `custom_nodes/` directly (even when `main.py` lives inside the `.app` bundle). If your Python environment uses `pip` instead of `uv`, run `"$python" -m pip install -r requirements.txt`.
+Pass `--comfy-root <path>` if your ComfyUI folder is in a custom location.
 
-### Launch & Connect Your Key
-1. Restart **ComfyUI Desktop**.
-2. Click **Scratchpad** in the sidebar → **Open Scratchpad**.
-3. Open **Settings → Fal.ai API Key**, paste a key created with the **API preset** from [fal.ai/dashboard/keys](https://fal.ai/dashboard/keys), and click **Verify & Save Fal Key**.
+</details>
+
+### Connect Your Key
+1. Create an API key on [fal.ai/dashboard/keys](https://fal.ai/dashboard/keys) using the **API** preset.
+2. Inside Scratchpad, open **Settings → Fal.ai API Key**, paste your key, and click **Verify & Save Fal Key**.
 
 *(Optional)* Configure **Google Gemini** or local **Ollama** (`http://127.0.0.1:11434/v1`) under **Settings → Experimental providers**.
 

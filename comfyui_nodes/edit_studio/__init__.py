@@ -16,7 +16,13 @@ from server import PromptServer
 
 COMFY_ROOT = Path(folder_paths.base_path)
 PACKAGE = Path(__file__).parent / "studio"
-REPO = PACKAGE if PACKAGE.is_dir() else COMFY_ROOT.parents[1] / "scratchpad"
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if PACKAGE.is_dir():
+    REPO = PACKAGE
+elif (_REPO_ROOT / "tools").is_dir() and (_REPO_ROOT / "web/edit_workspace").is_dir():
+    REPO = _REPO_ROOT
+else:
+    REPO = COMFY_ROOT.parents[1] / "scratchpad"
 sys.path.insert(0, str(REPO / "tools"))
 from edit_workspace import Workspace, LOCK, WEB
 from studio_models import OPERATION_CATEGORY, available_models

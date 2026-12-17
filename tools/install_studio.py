@@ -1,8 +1,12 @@
 """Install Scratchpad into a ComfyUI instance without modifying its workflows or other extensions."""
 
 import argparse
+import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINT = "comfyui_nodes/edit_studio/__init__.py"
@@ -18,9 +22,96 @@ STUDIO_FILES = (
 )
 
 
+def is_valid_comfy_root(path):
+    candidate = Path(path)
+    return (candidate / "main.py").is_file() or (candidate / "custom_nodes").is_dir()
+
+
+def _desktop_config_paths():
+    if sys.platform == "win32":
+        roots = [os.environ.get("APPDATA"), os.environ.get("LOCALAPPDATA")]
+        return [Path(r) / "ComfyUI/config.json" for r in roots if r]
+    if sys.platform == "darwin":
+        return [Path.home() / "Library/Application Support/ComfyUI/config.json"]
+    return [Path.home() / ".config/ComfyUI/config.json"]
+
+
+def _read_config_base_path(config_path):
+    try:
+        if config_path.is_file():
+            data = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("basePath"), str) and data["basePath"].strip():
+                return Path(data["basePath"]).expanduser()
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def detect_comfy_root():
+    candidates = []
+    for cfg in _desktop_config_paths():
+        base = _read_config_base_path(cfg)
+        if base:
+            candidates.append(base)
+    candidates.extend([
+        Path.home() / "Documents/ComfyUI",
+        Path.home() / "ComfyUI",
+    ])
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Programs/@comfyorgcomfyui-electron/resources/ComfyUI")
+    for candidate in candidates:
+        if is_valid_comfy_root(candidate):
+            return candidate.resolve()
+    return None
+
+
+def detect_python(comfy_root):
+    root = Path(comfy_root).expanduser().resolve()
+    if sys.platform == "win32":
+        candidates = (
+            root / ".venv/Scripts/python.exe",
+            root.parent / ".venv/Scripts/python.exe",
+            root.parent / "python_embeded/python.exe",
+        )
+    else:
+        candidates = (
+            root / ".venv/bin/python",
+            root.parent / ".venv/bin/python",
+            root / ".venv/bin/python3",
+        )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _find_uv():
+    found = shutil.which("uv")
+    if found:
+        return found
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        bundled = Path(os.environ["LOCALAPPDATA"]) / "Programs/@comfyorgcomfyui-electron/resources/uv/win/uv.exe"
+        if bundled.is_file():
+            return str(bundled)
+    if sys.platform == "darwin":
+        bundled = Path("/Applications/ComfyUI.app/Contents/Resources/uv/macos/uv")
+        if bundled.is_file():
+            return str(bundled)
+    return None
+
+
+def install_dependencies(python_exe, requirements=ROOT / "requirements.txt"):
+    uv = _find_uv()
+    if uv:
+        cmd = [uv, "pip", "install", "--python", str(python_exe), "-r", str(requirements)]
+    else:
+        cmd = [str(python_exe), "-m", "pip", "install", "-r", str(requirements)]
+    subprocess.run(cmd, check=True)
+
+
 def install(comfy_root):
     comfy_root = Path(comfy_root).expanduser().resolve()
-    if not ((comfy_root / "main.py").is_file() or (comfy_root / "custom_nodes").is_dir()):
+    if not is_valid_comfy_root(comfy_root):
         raise ValueError("Choose the ComfyUI directory containing main.py or custom_nodes.")
     extension = comfy_root / "custom_nodes/scratchpad"
     legacy = comfy_root / "custom_nodes/grw-edit-studio"
@@ -38,6 +129,16 @@ def install(comfy_root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--comfy-root", type=Path, required=True)
+    parser.add_argument("--comfy-root", type=Path, default=None, help="ComfyUI directory (auto-detected if omitted)")
+    parser.add_argument("--install-deps", action="store_true", help="Install requirements.txt into ComfyUI Python first")
     args = parser.parse_args()
-    install(args.comfy_root)
+    target = args.comfy_root or detect_comfy_root()
+    if target is None:
+        raise SystemExit(
+            "Could not auto-detect your ComfyUI directory. Pass --comfy-root <path-to-ComfyUI> "
+            "(containing main.py or custom_nodes)."
+        )
+    if args.install_deps:
+        py = detect_python(target) or Path(sys.executable)
+        install_dependencies(py)
+    install(target)

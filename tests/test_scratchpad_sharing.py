@@ -250,3 +250,75 @@ def test_install_studio_supports_macos_desktop_user_folder(tmp_path):
     invalid_dir.mkdir()
     with pytest.raises(ValueError, match="main.py or custom_nodes"):
         install_studio.install(invalid_dir)
+
+
+def test_detect_comfy_root_and_release_bundle_permissions(tmp_path, monkeypatch):
+    import install_studio
+    import build_scratchpad_beta
+    from zipfile import ZipFile
+
+    cfg = tmp_path / "config.json"
+    comfy_dir = tmp_path / "DesktopComfy"
+    (comfy_dir / "custom_nodes").mkdir(parents=True)
+    cfg.write_text(json.dumps({"basePath": str(comfy_dir)}), encoding="utf-8")
+
+    monkeypatch.setattr(install_studio, "_desktop_config_paths", lambda: [cfg])
+    assert install_studio.detect_comfy_root() == comfy_dir.resolve()
+
+    # Fallback to ~/Documents/ComfyUI when config does not exist
+    cfg.unlink()
+    home = tmp_path / "HomeDir"
+    docs_comfy = home / "Documents/ComfyUI"
+    (docs_comfy / "custom_nodes").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    assert install_studio.detect_comfy_root() == docs_comfy.resolve()
+
+    archive = tmp_path / "scratchpad-release.zip"
+    build_scratchpad_beta.build(archive)
+    with ZipFile(archive) as bundle:
+        names = set(bundle.namelist())
+        assert {"install.bat", "install.command", "pyproject.toml", "START-HERE.md"}.issubset(names)
+        assert not any("config.ini" in n or ".env" in n.lower() for n in names)
+        cmd_info = bundle.getinfo("install.command")
+        unix_mode = cmd_info.external_attr >> 16
+        assert unix_mode & 0o111 == 0o111
+
+
+def test_root_entrypoint_supports_direct_git_clone_install(tmp_path, monkeypatch):
+    import importlib.util
+    from types import SimpleNamespace
+
+    repo_root = Path(__file__).resolve().parents[1]
+    input_dir = tmp_path / "input"
+    output_dir = tmp_path / "output"
+    input_dir.mkdir()
+    output_dir.mkdir()
+
+    fake_routes = SimpleNamespace(get=lambda *a, **kw: (lambda fn: fn), post=lambda *a, **kw: (lambda fn: fn))
+    fake_folder_paths = SimpleNamespace(
+        base_path=str(tmp_path),
+        get_input_directory=lambda: str(input_dir),
+        get_output_directory=lambda: str(output_dir),
+    )
+    fake_server = SimpleNamespace(PromptServer=SimpleNamespace(instance=SimpleNamespace(routes=fake_routes)))
+
+    monkeypatch.setitem(sys.modules, "folder_paths", fake_folder_paths)
+    monkeypatch.setitem(sys.modules, "server", fake_server)
+    monkeypatch.setitem(sys.modules, "aiohttp", SimpleNamespace(web=SimpleNamespace()))
+    fake_exec_utils = SimpleNamespace(get_executing_context=lambda: SimpleNamespace(prompt_id="test"))
+    monkeypatch.setitem(sys.modules, "comfy_execution", SimpleNamespace(utils=fake_exec_utils))
+    monkeypatch.setitem(sys.modules, "comfy_execution.utils", fake_exec_utils)
+    import edit_workspace
+    monkeypatch.setattr(edit_workspace.Workspace, "refresh_loop", lambda self: None)
+
+    spec = importlib.util.spec_from_file_location("scratchpad_root_test", repo_root / "__init__.py")
+    root_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(root_mod)
+
+    mappings, display, web_dir = root_mod._load_extension()
+    assert "ScratchpadFalRender" in mappings
+    assert "ScratchpadLLMPartner" in mappings
+    assert display == {}
+    assert Path(web_dir).resolve() == (repo_root / "web/comfy_extension").resolve()
+    assert sys.modules["_scratchpad_edit_studio"].REPO.resolve() == repo_root.resolve()

@@ -4,17 +4,24 @@ Scratchpad is a ComfyUI Desktop extension (`custom_nodes/scratchpad`). Before co
 
 ## Install
 
-1. Install [ComfyUI Desktop](https://github.com/Comfy-Org/Comfy-Desktop) and start it once so its environment is initialized.
-2. Extract the Scratchpad beta ZIP. Close ComfyUI Desktop, then open PowerShell (Windows) or Terminal (macOS) inside the extracted folder.
-3. Point the commands below at your ComfyUI backend folder (the directory containing `main.py` and `custom_nodes`) and its Python executable. The examples assume Desktop created `.venv` inside that folder; substitute your actual path if Desktop placed it elsewhere.
+### Easiest (1-Click Setup)
+
+1. Install [ComfyUI Desktop](https://github.com/Comfy-Org/Comfy-Desktop) and start it once so its Python environment is initialized, then close it.
+2. Extract the Scratchpad release ZIP (`scratchpad-v1.0.0-beta.1.zip`):
+   - **Windows:** double-click **`install.bat`**
+   - **macOS (Apple Silicon):** double-click **`install.command`** *(right-click → **Open** on first run)*
+3. Restart ComfyUI Desktop, click **Scratchpad** in the sidebar, and choose **Open Scratchpad**.
+
+> **ComfyUI Manager:** You can also install directly from **Manager → Install via Git URL** using `https://github.com/KnuckKnuck0123/Scratchpad`.
+
+### Manual CLI Install (Auto-Detect or Custom Path)
 
 Windows (PowerShell):
 
 ```powershell
 $comfy = 'C:\path\to\ComfyUI'
 $python = "$comfy\.venv\Scripts\python.exe"
-uv pip install --python $python -r requirements.txt
-& $python .\tools\install_studio.py --comfy-root $comfy
+& $python .\tools\install_studio.py --install-deps --comfy-root $comfy
 ```
 
 macOS (Apple Silicon Terminal):
@@ -22,13 +29,12 @@ macOS (Apple Silicon Terminal):
 ```sh
 comfy="$HOME/Documents/ComfyUI"
 python="$comfy/.venv/bin/python"
-uv pip install --python "$python" -r requirements.txt
-"$python" ./tools/install_studio.py --comfy-root "$comfy"
+"$python" ./tools/install_studio.py --install-deps --comfy-root "$comfy"
 ```
 
-> On macOS ComfyUI Desktop, `install_studio.py` accepts either a standalone folder containing `main.py` or a ComfyUI Desktop user folder containing `custom_nodes/` (such as `~/Documents/ComfyUI`). If your ComfyUI Python environment uses `pip` instead of `uv`, run `"$python" -m pip install -r requirements.txt` with that same Python executable before running `tools/install_studio.py`.
+> On macOS & Windows ComfyUI Desktop, `install_studio.py` auto-detects `config.json` (so `--comfy-root` is optional) and accepts either a standalone folder containing `main.py` or a ComfyUI Desktop user folder containing `custom_nodes/`.
 
-4. `install_studio.py` installs Scratchpad into `custom_nodes/scratchpad` (replacing any legacy `custom_nodes/grw-edit-studio` folder while keeping your saved projects intact). Reopen ComfyUI Desktop, click **Scratchpad** in the sidebar, and choose **Open Scratchpad**.
+`install_studio.py` installs Scratchpad into `custom_nodes/scratchpad` (replacing any legacy `custom_nodes/grw-edit-studio` folder while keeping your saved projects intact).
 
 Both Windows and macOS (`darwin`) platforms—including Credential Manager / macOS Keychain bindings, SSL certificates (`certifi`), `Cmd+Z` / `Cmd+Shift+Z` shortcuts, trackpad pinch zoom, and ComfyUI Desktop user-folder installation—are covered in the test suite.
 
