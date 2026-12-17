@@ -17,18 +17,23 @@ Live on GitHub: [KnuckKnuck0123/Scratchpad](https://github.com/KnuckKnuck0123/Sc
 - **Project Hub & Workspace UX:** `Saved` / `Drafts` / `Trash` visual cards, inline rename, `Run All` combined batch queue, per-card version switcher (`‹ 2 / 3 ›`), cross-card Before/After Lightbox compare, Node Inspector (`Aspect ratio`, `Seed`, 9 `Style presets`), and session spend pill (`$0.00`).
 - **BYOK Security & Glass Box:** Keys saved exclusively in Windows Credential Manager or macOS Keychain, stripped from `.scratchpad.zip` bundles, with 1-click **Open in ComfyUI** export on every card and Lightbox stage.
 
-### Remaining Beta Verification (Quick Checks)
-- Physical Apple Silicon Mac smoke test for Gatekeeper (`install.command`) and native macOS Keychain save/read prompts.
-- Clean-machine test of `install.bat` and **ComfyUI Manager → Install via Git URL**.
-- Clean up or mark coming-soon for the private companion repo link in `README.md`.
+---
+
+## Immediate Priority — `v1.0.x` Interface, UX & Core Reliability Polish
+
+Focus on craft, usability, and core workflow smoothness **before adding more features**:
+
+- **Canvas & Interaction Polish:** Make panning, zooming, drag-to-wire, port snapping, card resizing/truncation, Inspector controls, Lightbox comparisons, and keyboard shortcuts feel buttery and obvious for first-time workshop students.
+- **Clarity & Empty/Error States:** Tighten card hierarchy, inline hints, clear actionable API error messages, and clean onboarding/Project Hub flow so there is zero guesswork.
+- **Cross-Platform Smoke Tests:** Complete physical Apple Silicon Mac verification (`install.command` Gatekeeper + native macOS Keychain prompts) and clean Windows `install.bat` / ComfyUI Manager install verification, and tidy the `README.md` footer link to the private companion repo.
 
 ---
 
-## Phase 1 — `v1.1` First-Class Gemini Suite & Streamlined Settings
+## Phase 1 — `v1.1` First-Class Google Gemini Suite (and Pause Ollama)
 
 Promote **Google Gemini (AI Studio BYOK)** to a first-class cloud provider alongside Fal.ai, and **pause / axe Ollama** to keep Settings and node shelves clean for workshops.
 
-- **Axe Ollama (Deferred):** Remove active Ollama / generic local-LLM clutter from Settings tabs and workshop templates so users aren't confused configuring local LLM servers (revisit only if explicitly requested later).
+- **Axe Ollama (Deferred):** Remove active Ollama clutter from Settings tabs and workshop templates so users aren't confused configuring local LLM servers (revisit only if explicitly requested later).
 - **Gemini Settings First-Class Card:** Promote Google AI Studio BYOK alongside Fal in **Settings** (`MacKeyStore` / `WindowsKeyStore`, header `.key-dot` indicator, direct AI Studio key verification).
 - **Gemini LLM Card (Multimodal Thinking Partner):**
   - Input: optional connected image(s) / sketch + system role preset (`Prompt Director`, `Architectural Critique`, `Material Palette`, `Sketch-to-Prompt`) + custom question/prompt.
@@ -41,35 +46,26 @@ Promote **Google Gemini (AI Studio BYOK)** to a first-class cloud provider along
 
 ---
 
-## Phase 2 — `v1.2` Lightweight Local ComfyUI-Native Studio Tools ($0.00)
+## Phase 2 — `v1.2` Multi-Provider LLM Integration (Big 3 + OpenRouter)
 
-Zero-cost, fast, CPU- and Apple-Silicon-friendly utilities powered by ComfyUI's own native nodes and lightweight local operations (no heavy multi-GB local checkpoints required).
+Unify best-in-class LLM intelligence directly inside Scratchpad with clean BYOK key management across the major cloud providers:
 
-- **PBR & Texture Utilities (Pairs with Cloud PBR):**
-  - **Make Tileable / Seamless Check:** Local image wrap/offset tiling + seam-blend preview for extracted `Extract PBR Maps` outputs.
-  - **Depth → Normal Map (Local):** Convert any `Depth Map` pass into a tangent-space Normal map locally in milliseconds.
-  - **PBR Channel Adjust:** Lightweight roughness/metalness/height contrast, invert, and levels tweaks right on the canvas.
-- **Prep & Post-Processing Utilities:**
-  - **Color Grade / Exposure:** Brightness, contrast, saturation, white balance, and subtle LUT/film curve filters.
-  - **Crop / Pad / Aspect Fit:** Clean resize, letterbox pad, or aspect crop (`16:9`, `1:1`, `4:3`, `9:16`) before sending to paid APIs.
-  - **Lineart / Canny Edge Extract:** Crisp sketch/edge conditioning prep for `Sketch → Render`.
-  - **Mask Grow / Feather / Invert:** Quick morphology and edge softness cleanup on painted or SAM masks.
-  - **Local Upscale & Pin-Up Comparison Sheet:** Enhanced `Comparison board` (titles, model labels, aspect-clean multi-up layouts for crits) + fast Lanczos/bicubic resize.
-- **100% Native Graph Export:** Selecting **Open in ComfyUI** on any local chain produces standard ComfyUI-native utility nodes cleanly wired together.
+- **Supported Providers (OS Keychain Only):** **Google (Gemini)**, **OpenAI**, **Anthropic (Claude)**, and **OpenRouter** (giving access to hundreds of models behind one key).
+- **Unified Prompt & Vision Card UX:** Switch providers/models cleanly on any LLM card (multimodal image/sketch critique, prompt expansion, structured art direction, material specs, and motion prompt writing) with honest token/cost previews and downstream `prompt_source` wiring into Image and Video nodes.
+- **Zero Settings Bloat:** Clean per-provider connection status dots and key storage exclusively in Windows Credential Manager / macOS Keychain.
 
 ---
 
-## Phase 3 — `v1.5` Open-Source Fuser Primitives ("Compound Everything on One Canvas")
+## Phase 3 — `v1.5` Compounding Canvas & Exploratory Local ComfyUI Utilities
 
-Deepen multi-step composability so complex multi-stage creative pipelines run effortlessly on one board.
+Only once the core UX and Gemini/LLM suites feel dialed in:
 
-- **Topological DAG Queue (`Run to Here` / `Run Pipeline`):** Resolve upstream dependencies (`Sketch -> Gemini LLM Prompt -> Image Render -> Crop/Grade -> Video` or `PBR Extract -> Make Tileable`), quote combined cost upfront, and execute stages automatically in topological order.
-- **Reusable Canvas Primitives:** Dedicated **Prompt Node** (text fan-out to N models), **Image / Swatch Reference Node** (multi-port wiring), and **Canvas Sticky Notes / Marquee Multi-Select** for workshop pin-ups and design crits.
-- **Persistent Custom Filter Library:** Save user-defined style & grade recipes in `.custom_filters.json` and reuse them across projects.
+- **Compounding Canvas Primitives ("Fuser Mode"):** Topological DAG execution (`Run to Here` / `Run Pipeline`), reusable **Prompt Node**, **Image / Swatch Reference Node**, persistent **Custom Filter Library** (`.custom_filters.json`), marquee multi-select, and workshop sticky notes.
+- **Exploratory Lightweight ComfyUI-Native Utilities (`$0.00`, Deferred):** Potential fast CPU / Apple-Silicon-friendly helpers such as `Make Tileable / Seamless Check`, local `Depth → Normal Map`, `Color Grade / Exposure`, `Crop / Pad / Aspect Fit`, `Lineart / Canny Edge`, and `Mask Grow / Feather / Invert` — kept strictly lightweight so laptop/Mac workshop users never need multi-GB weights.
 
 ---
 
 ## Phase 4 — `v2.0` Hybrid Local GPU & Community Ecosystem
 
-- **Optional Local GPU Workflows:** Opt-in local ComfyUI image/LoRA/ControlNet presets for workstations with discrete GPUs, running side-by-side with Fal and Gemini BYOK.
-- **Shareable Workshop Template Packs & Registry:** Packaged community/studio template packs and official ComfyUI Registry publishing (`pyproject.toml` already included).
+- **Optional Local GPU Workflows:** Opt-in local ComfyUI checkpoints, LoRAs, and ControlNets for discrete-GPU workstations alongside Fal, Gemini, OpenAI, Anthropic, and OpenRouter BYOK.
+- **Shareable Workshop Template Packs & Registry:** Packaged studio/workshop template packs and official ComfyUI Registry publishing (`pyproject.toml` already included).
