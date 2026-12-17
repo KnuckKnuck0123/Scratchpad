@@ -2,7 +2,7 @@
 
 ## North Star
 
-An open-source, BYOK, **Glass Box ComfyUI-first** alternative to xFigura and Fuser.ai: an effortless visual creative canvas on top, with inspectable and exportable native ComfyUI graphs underneath.
+An open-source, BYOK, **Glass Box ComfyUI-first** creative playground and alternative to xFigura and Fuser.ai — **so easy and fun anyone can use it** (illustrators, product designers, photographers, students, hobbyists, and architects alike), with effortless visual workflows on top and real inspectable ComfyUI graphs underneath.
 
 ---
 
@@ -23,8 +23,9 @@ Live on GitHub: [KnuckKnuck0123/Scratchpad](https://github.com/KnuckKnuck0123/Sc
 
 Focus on craft, usability, and core workflow smoothness **before adding more features**:
 
-- **Canvas & Interaction Polish:** Make panning, zooming, drag-to-wire, port snapping, card resizing/truncation, Inspector controls, Lightbox comparisons, and keyboard shortcuts feel buttery and obvious for first-time workshop students.
-- **Clarity & Empty/Error States:** Tighten card hierarchy, inline hints, clear actionable API error messages, and clean onboarding/Project Hub flow so there is zero guesswork.
+- **Broad Creative Appeal ("Easy & Fun for Everyone"):** Broaden default starter sketches, presets, prompts, and UI copy beyond architecture so any creator (product design, illustration, photography, concept art, prop/character design, or architecture) feels immediately at home on first launch.
+- **Canvas & Interaction Polish:** Make panning, zooming, drag-to-wire, port snapping, card resizing/truncation, Inspector controls, Lightbox comparisons, and keyboard shortcuts feel buttery and obvious for first-time users.
+- **Clarity & Empty/Error States:** Tighten card hierarchy, playful/helpful inline hints, clear actionable API error messages, and clean onboarding/Project Hub flow so there is zero guesswork.
 - **Cross-Platform Smoke Tests:** Complete physical Apple Silicon Mac verification (`install.command` Gatekeeper + native macOS Keychain prompts) and clean Windows `install.bat` / ComfyUI Manager install verification, and tidy the `README.md` footer link to the private companion repo.
 
 ---
@@ -36,7 +37,7 @@ Promote **Google Gemini (AI Studio BYOK)** to a first-class cloud provider along
 - **Axe Ollama (Deferred):** Remove active Ollama clutter from Settings tabs and workshop templates so users aren't confused configuring local LLM servers (revisit only if explicitly requested later).
 - **Gemini Settings First-Class Card:** Promote Google AI Studio BYOK alongside Fal in **Settings** (`MacKeyStore` / `WindowsKeyStore`, header `.key-dot` indicator, direct AI Studio key verification).
 - **Gemini LLM Card (Multimodal Thinking Partner):**
-  - Input: optional connected image(s) / sketch + system role preset (`Prompt Director`, `Architectural Critique`, `Material Palette`, `Sketch-to-Prompt`) + custom question/prompt.
+  - Input: optional connected image(s) / sketch + creative role preset (`Prompt Director`, `Creative Critique`, `Style & Material Palette`, `Sketch-to-Prompt`) + custom question/prompt.
   - Output: text port wires cleanly into downstream `Prompt` inputs on Fal or Gemini Render/Video cards, plus saves `.txt` critiques in `.scratchpad.zip` bundles.
 - **Gemini Image Card:**
   - Direct Google AI Studio image generation & multi-reference image editing (**Nano Banana** / `gemini-3.1-flash-image`, `gemini-2.5-flash-image`) with aspect ratio control, style references, and Before/After Lightbox parity.
@@ -51,7 +52,7 @@ Promote **Google Gemini (AI Studio BYOK)** to a first-class cloud provider along
 Unify best-in-class LLM intelligence directly inside Scratchpad with clean BYOK key management across the major cloud providers:
 
 - **Supported Providers (OS Keychain Only):** **Google (Gemini)**, **OpenAI**, **Anthropic (Claude)**, and **OpenRouter** (giving access to hundreds of models behind one key).
-- **Unified Prompt & Vision Card UX:** Switch providers/models cleanly on any LLM card (multimodal image/sketch critique, prompt expansion, structured art direction, material specs, and motion prompt writing) with honest token/cost previews and downstream `prompt_source` wiring into Image and Video nodes.
+- **Unified Prompt & Vision Card UX:** Switch providers/models cleanly on any LLM card (multimodal image/sketch critique, prompt expansion, structured art direction, style/material palettes, and motion prompt writing) with honest token/cost previews and downstream `prompt_source` wiring into Image and Video nodes.
 - **Zero Settings Bloat:** Clean per-provider connection status dots and key storage exclusively in Windows Credential Manager / macOS Keychain.
 
 ---
