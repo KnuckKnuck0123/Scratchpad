@@ -7,11 +7,46 @@ from PIL import Image
 from studio_models import FLUX_DEV, FLUX_KREA, KREA_3, NANO_BANANA_3, SCHNELL, SEEDANCE_FLASH, SEEDANCE_GLOBAL, TOPAZ_CREATIVE, Z_IMAGE
 
 
-LOCAL_OPERATIONS = {"cutout", "export", "compare"}
+LOCAL_OPERATIONS = {"cutout", "export", "compare", "local_upscale", "local_canny"}
 
 
 def estimate(graph, input_dir):
-    inputs = graph["4"]["inputs"]
+    node4 = graph["4"]
+    class_type = node4.get("class_type", "")
+    inputs = node4["inputs"]
+
+    if class_type == "ScratchpadLLMPartner":
+        provider = inputs.get("provider", "gemini")
+        model = inputs.get("model", "")
+        if provider == "llm" and (model == "ollama-local" or "ollama" in model.lower() or model == "local"):
+            return {
+                "usd": 0,
+                "endpoint": model or "ollama-local",
+                "basis": "Free local Ollama",
+                "checked": "2026-12-16",
+                "source": "https://ollama.com",
+                "provider_jobs": 0,
+            }
+        return {
+            "usd": None,
+            "endpoint": model or provider,
+            "basis": "Billed to your Gemini / LLM API key (token-based)",
+            "checked": "2026-12-16",
+            "source": "https://ai.google.dev/pricing" if provider == "gemini" else "",
+            "provider_jobs": 1,
+        }
+
+    if class_type == "ScratchpadGeminiGenerate":
+        model = inputs.get("model", "gemini-2.5-flash-image")
+        return {
+            "usd": None,
+            "endpoint": model,
+            "basis": "Billed to your Google Gemini API key",
+            "checked": "2026-12-16",
+            "source": "https://ai.google.dev/pricing",
+            "provider_jobs": 1,
+        }
+
     endpoint = inputs["endpoint"]
     settings = json.loads(inputs.get("extra_arguments", "{}"))
     amount, basis = None, "The total depends on provider metering."

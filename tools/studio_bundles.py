@@ -17,7 +17,7 @@ MAX_MANIFEST = 1024 ** 2
 MAX_FILES = 2048
 MANIFEST = "scratchpad.json"
 WINDOWS_DEVICES = {"aux", "con", "nul", "prn", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
-MEDIA_EXTENSIONS = {"image": ".png", "video": ".mp4", "mesh": ".glb"}
+MEDIA_EXTENSIONS = {"image": ".png", "video": ".mp4", "mesh": ".glb", "text": ".txt"}
 CORE_CARDS = ("source", "a", "b", "selected", "edit", "export")
 
 
@@ -34,7 +34,7 @@ def identifier(value):
 
 
 def filename(value):
-    if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}\.(png|mp4|glb)", text(value, 165))
+    if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}\.(png|mp4|glb|txt)", text(value, 165))
             or value.split(".", 1)[0].lower() in WINDOWS_DEVICES):
         raise ValueError("Invalid media filename in the bundle.")
     return value
@@ -66,7 +66,8 @@ def recipe_data(item):
         raise ValueError("Invalid recipe card identifier.")
     return {"id": item_id, "type": identifier(item["type"]), "position": position(item["position"]),
             **shape(item, {"input": text, "inputs": lambda values: [text(v) for v in values],
-                           "prompt": text, "endpoint": text, "reference_file": text})}
+                           "prompt": text, "prompt_source": text, "endpoint": text, "reference_file": text,
+                           "provider": text, "model": text, "system_role": text, "aspect_ratio": text})}
 
 
 def portable_canvas(canvas):
@@ -86,7 +87,7 @@ def portable_canvas(canvas):
                           if card in CORE_CARDS},
             "recipes": recipes,
             "models": shape(canvas.get("models", {}), dict.fromkeys(("background", "segment", "upscale"), text)),
-            **shape(canvas, dict.fromkeys(("edit_prompt", "edit_model", "export_stage"), text))}
+            **shape(canvas, dict.fromkeys(("edit_prompt", "edit_model", "export_stage", "mode", "template_id"), text))}
 
 
 def stage_data(stage):
@@ -102,6 +103,7 @@ def stage_data(stage):
     result = {"id": identifier(stage["id"]), "operation": identifier(stage["operation"]),
               "file": file, "media_type": kind,
               **shape(stage, {"width": integer, "height": integer, "bytes": integer, "sha256": text,
+                              "text": lambda value: text(value, 50000),
                               "base_stage": lambda value: identifier(value) if value else None,
                               "recipe_id": lambda value: identifier(value) if value else None,
                               "preview_file": filename, "reference_file": filename, "batch_id": identifier, "variation": integer,
@@ -151,6 +153,13 @@ def check_media(path, expected_size=None):
             if expected_size and image.size != expected_size:
                 raise ValueError("The source or mask does not match the project size.")
             image.verify()
+    elif path.suffix == ".txt":
+        if path.stat().st_size > MAX_MANIFEST:
+            raise ValueError("A text stage exceeds the supported size.")
+        try:
+            path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as error:
+            raise ValueError("A text stage is not valid UTF-8.") from error
     else:
         with path.open("rb") as item:
             head = item.read(12)

@@ -16,21 +16,27 @@ from server import PromptServer
 
 COMFY_ROOT = Path(folder_paths.base_path)
 PACKAGE = Path(__file__).parent / "studio"
-REPO = PACKAGE if PACKAGE.is_dir() else COMFY_ROOT.parents[1] / "comfyui-fal-workflows"
+REPO = PACKAGE if PACKAGE.is_dir() else COMFY_ROOT.parents[1] / "scratchpad"
 sys.path.insert(0, str(REPO / "tools"))
 from edit_workspace import Workspace, LOCK, WEB
-from studio_models import available_models
+from studio_models import OPERATION_CATEGORY, available_models
 from studio_bundles import MAX_BUNDLE, export_bundle, import_bundle
-from studio_credentials import FalCredentials, verify_key
+from studio_credentials import FalCredentials, ProviderRegistry, verify_key
 from scratchpad_nodes import node_classes
 
 WEB_DIRECTORY = str(REPO / "web/comfy_extension")
+_INPUT_DIR = Path(folder_paths.get_input_directory())
 credentials = FalCredentials(legacy_config=COMFY_ROOT / "custom_nodes/fal-api/config.ini")
-NODE_CLASS_MAPPINGS = node_classes(credentials)
+providers = ProviderRegistry(
+    fal_credentials=credentials,
+    config_path=_INPUT_DIR / "edit_workspace" / ".scratchpad_providers.json",
+)
+NODE_CLASS_MAPPINGS = node_classes(credentials, providers=providers)
 NODE_DISPLAY_NAME_MAPPINGS = {}
 workspace = Workspace(COMFY_ROOT, "http://127.0.0.1:8188",
-                      input_dir=folder_paths.get_input_directory(),
-                      output_dir=folder_paths.get_output_directory(), credentials=credentials)
+                      input_dir=_INPUT_DIR,
+                      output_dir=folder_paths.get_output_directory(),
+                      credentials=credentials, providers=providers)
 routes = PromptServer.instance.routes
 
 
@@ -38,7 +44,7 @@ def dispatch(action, query, data=None):
     with LOCK:
         if data is None:
             if action in ("projects", "trash"):
-                return workspace.list_projects(trashed=action == "trash")
+                return workspace.list_project_summaries(trashed=action == "trash")
             if action == "project":
                 return workspace.poll(workspace.read(query["id"]))
             if action == "catalog":
@@ -46,9 +52,12 @@ def dispatch(action, query, data=None):
                 return {"generated": catalog["generated_at"], "count": len(catalog["models"]),
                         "categories": catalog["categories"], "roles": catalog["roles"],
                         "recipe_models": available_models(catalog),
+                        "operation_categories": OPERATION_CATEGORY,
                         "status": workspace.catalog_status}
             if action == "recipes":
                 return json.loads((REPO / "catalog/studio_recipes.json").read_text(encoding="utf-8"))
+            if action == "templates":
+                return workspace.list_templates(REPO / "catalog/workshop_templates.json")
             if action == "models":
                 catalog = json.loads((REPO / "catalog/fal_endpoint_catalog.json").read_text(encoding="utf-8"))
                 return [{"id": endpoint, "label": model["display_name"], "category": model["category"]}
@@ -58,11 +67,23 @@ def dispatch(action, query, data=None):
                 return workspace.create(data)
             if action == "sample":
                 return workspace.sample()
+            if action == "pavilion-sketch":
+                return workspace.pavilion_sketch()
             if action == "refresh":
                 threading.Thread(target=workspace.refresh, args=(True,), daemon=True).start()
                 return {"started": True}
             if action in ("trash", "restore"):
                 return workspace.set_trashed(data["id"], trashed=action == "trash")
+            if action == "purge":
+                return workspace.purge(data["id"])
+            if action == "clear-drafts":
+                return workspace.clear_drafts(keep_id=data.get("keep_id"))
+            if action == "empty-trash":
+                return workspace.empty_trash()
+            if action == "save-template":
+                return workspace.save_template(data)
+            if action == "delete-template":
+                return workspace.delete_template(data["id"])
             project = workspace.read(data["id"])
             if action == "mask":
                 if project["job"]:
@@ -82,6 +103,14 @@ def dispatch(action, query, data=None):
                 return workspace.prepare(project, data)
             if action == "retry-save":
                 return workspace.retry_media_save(project)
+            if action == "export-comfy-graph":
+                return workspace.export_comfy_graph(project, data)
+            if action == "rename":
+                return workspace.rename(project, data.get("name", ""))
+            if action == "save-project":
+                return workspace.promote(project, data.get("name"))
+            if action == "duplicate":
+                return workspace.duplicate(project)
     raise ValueError("Unknown action.")
 
 
@@ -133,6 +162,59 @@ async def credential_update(request):
         return web.json_response({"error": str(error)}, status=400, headers={"Cache-Control": "no-store"})
     except Exception:
         return web.json_response({"error": "Could not update the Scratchpad key."}, status=400,
+                                 headers={"Cache-Control": "no-store"})
+
+
+def update_provider_settings(data):
+    provider = data.get("provider")
+    disconnect = data.get("disconnect") is True
+    if provider == "fal":
+        status = providers.configure_fal(key=data.get("key"), disconnect=disconnect)
+    elif provider == "gemini":
+        status = providers.configure_gemini(key=data.get("key"), disconnect=disconnect)
+    elif provider == "llm":
+        status = providers.configure_llm(
+            base_url=data.get("base_url"),
+            model=data.get("model"),
+            key=data.get("key"),
+            disconnect=disconnect,
+        )
+    else:
+        raise ValueError("Choose a valid provider (fal, gemini, or llm).")
+    with LOCK:
+        getattr(workspace, "_quotes", {}).clear()
+    return status
+
+
+@routes.get("/edit-workspace/settings/providers")
+async def provider_status(request):
+    try:
+        require_local(request)
+        status = await asyncio.to_thread(providers.status)
+        return web.json_response(status, headers={"Cache-Control": "no-store"})
+    except ValueError as error:
+        return web.json_response({"error": str(error)}, status=400, headers={"Cache-Control": "no-store"})
+
+
+@routes.post("/edit-workspace/settings/providers")
+async def provider_update(request):
+    try:
+        require_local(request)
+        if request.content_type != "application/json" or request.content_length is None or request.content_length > 8192:
+            raise ValueError("Invalid Scratchpad provider request.")
+        try:
+            data = json.loads(await request.read())
+        except (ValueError, UnicodeError):
+            return web.json_response({"error": "Invalid Scratchpad provider request."}, status=400)
+        allowed_keys = {"provider", "key", "disconnect", "base_url", "model"}
+        if not isinstance(data, dict) or not set(data).issubset(allowed_keys) or "provider" not in data:
+            raise ValueError("Invalid Scratchpad provider request.")
+        status = await asyncio.to_thread(update_provider_settings, data)
+        return web.json_response(status, headers={"Cache-Control": "no-store"})
+    except ValueError as error:
+        return web.json_response({"error": str(error)}, status=400, headers={"Cache-Control": "no-store"})
+    except Exception:
+        return web.json_response({"error": "Could not update provider settings."}, status=400,
                                  headers={"Cache-Control": "no-store"})
 
 
@@ -229,10 +311,12 @@ async def post_api(request):
 async def media(request):
     try:
         name = request.query["file"]
-        if Path(name).name != name or Path(name).suffix not in (".png", ".mp4", ".glb"):
+        if Path(name).name != name or Path(name).suffix not in (".png", ".mp4", ".glb", ".txt"):
             raise ValueError("Invalid asset.")
         response = web.FileResponse(workspace.path(request.query["id"]) / name, headers={"X-Content-Type-Options": "nosniff"})
-        response.content_type = {".png": "image/png", ".mp4": "video/mp4", ".glb": "model/gltf-binary"}[Path(name).suffix]
+        response.content_type = {".png": "image/png", ".mp4": "video/mp4", ".glb": "model/gltf-binary", ".txt": "text/plain"}[Path(name).suffix]
+        if name.endswith(".txt"):
+            response.charset = "utf-8"
         if name.endswith(".glb"):
             response.headers["Content-Disposition"] = f'attachment; filename="{name}"'
         return response
@@ -243,8 +327,8 @@ async def media(request):
 @routes.get("/edit-workspace/{asset:.*}")
 async def asset(request):
     name = request.match_info["asset"] or "index.html"
-    if name not in ("index.html", "app.js", "recipes.js", "style.css", "review.js",
-                    "scratchpad.js", "sharing.js", "mesh-viewer.bundle.js"):
+    if name not in ("index.html", "icons.js", "app.js", "recipes.js", "style.css", "review.js",
+                    "scratchpad.js", "sharing.js", "wiring.js", "templates.js", "mesh-viewer.bundle.js"):
         raise web.HTTPNotFound()
     return web.FileResponse(WEB / name, headers={"Cache-Control": "no-store"})
 

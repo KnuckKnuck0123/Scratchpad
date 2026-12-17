@@ -1,0 +1,452 @@
+/* Freeform wiring, wire disconnect, canvas undo/redo, and topological auto-layout. */
+const MAX_CANVAS_UNDO = 25;
+let canvasUndoStack = [];
+let canvasRedoStack = [];
+let selectedWire = null;
+let wireDrag = null;
+
+function clientToBoard(clientX, clientY) {
+  const rect = viewport.getBoundingClientRect();
+  return {
+    x: (clientX - rect.left - view.x) / view.zoom,
+    y: (clientY - rect.top - view.y) / view.zoom,
+  };
+}
+
+function snapshotCanvas() {
+  if (!project?.canvas) return null;
+  return JSON.parse(JSON.stringify(project.canvas));
+}
+
+function updateHistoryButtons() {
+  const busy = !project || !!project.job;
+  if ($("canvas-undo")) $("canvas-undo").disabled = busy || canvasUndoStack.length === 0;
+  if ($("canvas-redo")) $("canvas-redo").disabled = busy || canvasRedoStack.length === 0;
+}
+
+function resetCanvasHistory() {
+  canvasUndoStack = [];
+  canvasRedoStack = [];
+  selectedWire = null;
+  updateHistoryButtons();
+}
+
+function pushUndoSnapshot(snapshot) {
+  if (!snapshot) return;
+  canvasUndoStack.push(snapshot);
+  if (canvasUndoStack.length > MAX_CANVAS_UNDO) canvasUndoStack.shift();
+  canvasRedoStack = [];
+  updateHistoryButtons();
+}
+
+function recordCanvasUndo() {
+  pushUndoSnapshot(snapshotCanvas());
+}
+
+async function undoCanvas() {
+  if (!project || project.job || !canvasUndoStack.length) return;
+  canvasRedoStack.push(snapshotCanvas());
+  project.canvas = canvasUndoStack.pop();
+  selectedWire = null;
+  if (typeof syncUiFromCanvas === "function") syncUiFromCanvas();
+  render();
+  if (typeof selectCard === "function" && typeof selectedCardId !== "undefined" && selectedCardId) {
+    const exists = project.canvas.recipes?.some(r => r.id === selectedCardId) || !!nodeIds[selectedCardId];
+    selectCard(exists ? selectedCardId : null);
+  }
+  await saveCanvas();
+}
+
+async function redoCanvas() {
+  if (!project || project.job || !canvasRedoStack.length) return;
+  canvasUndoStack.push(snapshotCanvas());
+  project.canvas = canvasRedoStack.pop();
+  selectedWire = null;
+  if (typeof syncUiFromCanvas === "function") syncUiFromCanvas();
+  render();
+  if (typeof selectCard === "function" && typeof selectedCardId !== "undefined" && selectedCardId) {
+    const exists = project.canvas.recipes?.some(r => r.id === selectedCardId) || !!nodeIds[selectedCardId];
+    selectCard(exists ? selectedCardId : null);
+  }
+  await saveCanvas();
+}
+
+function clearSelectedWire() {
+  if (!selectedWire) return;
+  selectedWire = null;
+  syncSelectedWireClass();
+}
+
+function syncSelectedWireClass() {
+  const paths = document.querySelectorAll("#connections path.recipe-wire");
+  for (const path of paths) {
+    const match = selectedWire &&
+      path.dataset.toRecipe === selectedWire.toRecipe &&
+      path.dataset.linkKind === selectedWire.linkKind &&
+      (path.dataset.inputIndex || "") === (selectedWire.inputIndex ?? "");
+    path.classList.toggle("wire-selected", !!match);
+  }
+}
+
+async function disconnectWire(meta) {
+  if (!project || project.job || !meta) return;
+  const item = project.canvas.recipes?.find(r => r.id === meta.toRecipe);
+  if (!item) return;
+  recordCanvasUndo();
+  if (meta.linkKind === "prompt_source") {
+    delete item.prompt_source;
+  } else if (meta.linkKind === "inputs" && Array.isArray(item.inputs)) {
+    const index = Number(meta.inputIndex);
+    if (!Number.isNaN(index) && index >= 0 && index < item.inputs.length) {
+      item.inputs[index] = "";
+    }
+  } else {
+    item.input = "";
+  }
+  selectedWire = null;
+  render();
+  await saveCanvas();
+}
+
+function attachWireHandlers(path) {
+  path.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+  });
+  path.addEventListener("click", (event) => {
+    event.stopPropagation();
+    selectedWire = {
+      toRecipe: path.dataset.toRecipe,
+      linkKind: path.dataset.linkKind,
+      inputIndex: path.dataset.inputIndex ?? "",
+    };
+    syncSelectedWireClass();
+    if (typeof showStatus === "function") showStatus("Wire selected · press Delete/Backspace or double-click to disconnect.");
+  });
+  path.addEventListener("dblclick", guarded(async (event) => {
+    event.stopPropagation();
+    await disconnectWire({
+      toRecipe: path.dataset.toRecipe,
+      linkKind: path.dataset.linkKind,
+      inputIndex: path.dataset.inputIndex ?? "",
+    });
+  }));
+}
+
+function startWireDrag(event, portOut) {
+  if (!project || project.job || event.button !== 0) return;
+  event.stopPropagation();
+  const fromNode = portOut.closest(".node");
+  if (!fromNode) return;
+  const fromKey = fromNode.dataset.node;
+  const fromRecipe = project.canvas.recipes?.find(r => r.id === fromKey);
+  const fromDef = fromRecipe && recipeDefinitions.find(d => d.id === fromRecipe.type);
+  const isTextSource = fromDef?.operation === "llm_partner";
+
+  const x1 = fromNode.offsetLeft + fromNode.offsetWidth;
+  const y1 = fromNode.offsetTop + 18;
+  const preview = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  preview.classList.add("wire-preview");
+  preview.setAttribute("d", `M ${x1} ${y1} L ${x1} ${y1}`);
+  $("connections").append(preview);
+
+  const validTargets = new Set();
+  for (const node of document.querySelectorAll(".node")) {
+    if (node.hidden || node === fromNode) continue;
+    const portIn = node.querySelector(".port.in");
+    if (!portIn) continue;
+    const key = node.dataset.node;
+    const targetRecipe = project.canvas.recipes?.find(r => r.id === key);
+    if (targetRecipe) {
+      const def = recipeDefinitions.find(d => d.id === targetRecipe.type);
+      if (!def) continue;
+      if (isTextSource) {
+        if (def.operation !== "llm_partner" && (def.prompt !== undefined || def.text_only)) {
+          portIn.classList.add("wire-target");
+          validTargets.add(node);
+        }
+      } else if (!def.text_only) {
+        portIn.classList.add("wire-target");
+        validTargets.add(node);
+      }
+    } else if (isTextSource && ["a", "b", "edit"].includes(key)) {
+      portIn.classList.add("wire-target");
+      validTargets.add(node);
+    }
+  }
+
+  wireDrag = { fromNode, fromKey, fromRecipe, isTextSource, x1, y1, preview, validTargets };
+  viewport.setPointerCapture(event.pointerId);
+}
+
+function updateWireDrag(event) {
+  if (!wireDrag) return false;
+  const pt = clientToBoard(event.clientX, event.clientY);
+  const mid = (wireDrag.x1 + pt.x) / 2;
+  wireDrag.preview.setAttribute("d", `M ${wireDrag.x1} ${wireDrag.y1} C ${mid} ${wireDrag.y1}, ${mid} ${pt.y}, ${pt.x} ${pt.y}`);
+
+  document.querySelectorAll(".node.wire-hover").forEach(n => n.classList.remove("wire-hover"));
+  const hit = document.elementFromPoint(event.clientX, event.clientY);
+  const hitNode = hit?.closest(".node");
+  if (hitNode && wireDrag.validTargets.has(hitNode)) {
+    hitNode.classList.add("wire-hover");
+  }
+  return true;
+}
+
+function resolveWireOutputRef(drag) {
+  const { fromKey, fromRecipe, isTextSource } = drag;
+  if (fromKey === "source") return { ref: "source" };
+  if (fromKey === "selected") return { ref: "selected" };
+  if (fromKey === "a") {
+    const st = latest("render_a");
+    if (!st) return { error: "Run Render A first before wiring its output." };
+    return { ref: st.id, stage: st };
+  }
+  if (fromKey === "b") {
+    const st = latest("render_b");
+    if (!st) return { error: "Run Render B first before wiring its output." };
+    return { ref: st.id, stage: st };
+  }
+  if (fromKey === "edit") {
+    const st = editsForBase().at(-1);
+    if (!st) return { error: "Run Masked edit first before wiring its output." };
+    return { ref: st.id, stage: st };
+  }
+  if (fromRecipe) {
+    if (isTextSource) {
+      const llmStage = project.stages.filter(s => s.recipe_id === fromRecipe.id && s.media_type === "text").at(-1);
+      return { ref: "recipe:" + fromRecipe.id, stage: llmStage, isText: true };
+    }
+    const imgStage = project.stages
+      .filter(s => s.recipe_id === fromRecipe.id && (s.media_type || "image") === "image" && s.operation !== "segment")
+      .at(-1);
+    if (imgStage) return { ref: imgStage.id, stage: imgStage };
+    return { ref: "recipe:" + fromRecipe.id };
+  }
+  return { error: "Unsupported source node." };
+}
+
+function finishWireDrag(event) {
+  if (!wireDrag) return false;
+  const drag = wireDrag;
+  wireDrag = null;
+  drag.preview.remove();
+  document.querySelectorAll(".port.wire-target").forEach(p => p.classList.remove("wire-target"));
+  document.querySelectorAll(".node.wire-hover").forEach(n => n.classList.remove("wire-hover"));
+
+  if (event.type === "pointercancel" || !project) return true;
+
+  const hit = document.elementFromPoint(event.clientX, event.clientY);
+  const hitNode = hit?.closest(".node");
+
+  if (hitNode && hitNode !== drag.fromNode && !hitNode.hidden) {
+    if (!drag.validTargets.has(hitNode)) {
+      fail(new Error(drag.isTextSource
+        ? "Thinking Partner text can only wire into cards with a prompt."
+        : "Image outputs wire into recipe cards with an image input."));
+      return true;
+    }
+    const resolved = resolveWireOutputRef(drag);
+    if (resolved.error) { fail(new Error(resolved.error)); return true; }
+
+    const toKey = hitNode.dataset.node;
+    const targetRecipe = project.canvas.recipes?.find(r => r.id === toKey);
+    if (targetRecipe) {
+      const targetDef = recipeDefinitions.find(d => d.id === targetRecipe.type);
+      recordCanvasUndo();
+      if (drag.isTextSource) {
+        targetRecipe.prompt_source = resolved.ref;
+        if (resolved.stage) {
+          const text = fetchStageText(resolved.stage, (loaded) => {
+            targetRecipe.prompt = loaded;
+            render();
+            saveSoon();
+          });
+          if (typeof text === "string") targetRecipe.prompt = text;
+        }
+      } else if (targetDef?.operation === "compare") {
+        const list = Array.isArray(targetRecipe.inputs) ? [...targetRecipe.inputs] : ["source", "source"];
+        const emptyIdx = list.findIndex(v => !v);
+        if (emptyIdx >= 0) list[emptyIdx] = resolved.ref;
+        else if (list.length < 4 && !list.includes(resolved.ref)) list.push(resolved.ref);
+        else list[1] = resolved.ref;
+        targetRecipe.inputs = list;
+      } else {
+        targetRecipe.input = resolved.ref;
+      }
+      render();
+      saveCanvas().catch(fail);
+      return true;
+    }
+    if (drag.isTextSource && ["a", "b", "edit"].includes(toKey)) {
+      const promptId = toKey === "edit" ? "prompt" : "prompt-" + toKey;
+      const applyText = (text) => {
+        if (!text) return;
+        recordCanvasUndo();
+        $(promptId).value = text;
+        saveCanvas().catch(fail);
+      };
+      if (resolved.stage) {
+        const text = fetchStageText(resolved.stage, applyText);
+        if (typeof text === "string") applyText(text);
+      }
+      return true;
+    }
+    return true;
+  }
+
+  if (!hitNode) {
+    const resolved = resolveWireOutputRef(drag);
+    if (resolved.error) { fail(new Error(resolved.error)); return true; }
+    const dropPos = clientToBoard(event.clientX, event.clientY);
+    let stageObj;
+    if (drag.isTextSource) {
+      stageObj = {
+        id: "recipe:" + drag.fromKey,
+        recipe_id: drag.fromKey,
+        media_type: "text",
+        width: project.width,
+        height: project.height,
+      };
+    } else if (resolved.ref === "source") {
+      stageObj = { id: "source", width: project.width, height: project.height };
+    } else if (resolved.ref === "selected") {
+      stageObj = project.stages.find(s => s.id === project.active_base) || { id: "source", width: project.width, height: project.height };
+    } else if (resolved.stage) {
+      stageObj = resolved.stage;
+    } else {
+      stageObj = { id: resolved.ref, recipe_id: drag.fromKey, width: project.width, height: project.height };
+    }
+    openRecipeLibrary(stageObj, dropPos);
+  }
+  return true;
+}
+
+function nodeKeyForStageRef(ref) {
+  if (!ref || ref === "none") return null;
+  if (ref === "source") return "source";
+  if (ref === "selected") {
+    if (isFreeform()) {
+      const st = project.active_base && project.stages.find(s => s.id === project.active_base);
+      return st?.recipe_id || "source";
+    }
+    return "selected";
+  }
+  if (ref.startsWith("recipe:")) return ref.slice(7);
+  const st = project.stages.find(s => s.id === ref);
+  if (!st) return null;
+  if (st.recipe_id) return st.recipe_id;
+  if (st.operation === "render_a") return "a";
+  if (st.operation === "render_b") return "b";
+  return "edit";
+}
+
+async function tidyCanvas() {
+  if (!project || project.job) return;
+  recordCanvasUndo();
+  const freeform = isFreeform();
+  const visibleSpine = freeform ? ["source"] : ["source", "a", "b", "selected", "edit", "export"];
+  const recipes = project.canvas.recipes || [];
+  const allKeys = [...visibleSpine, ...recipes.map(r => r.id)];
+  const visibleSet = new Set(allKeys);
+  const edges = new Map(allKeys.map(k => [k, new Set()]));
+
+  if (!freeform) {
+    for (const [u, v] of [["source", "a"], ["source", "b"], ["a", "selected"], ["b", "selected"], ["selected", "edit"], ["edit", "export"]]) {
+      edges.get(u)?.add(v);
+    }
+  }
+  for (const item of recipes) {
+    const def = recipeDefinitions.find(d => d.id === item.type);
+    const refs = [
+      ...(!def?.text_only ? recipeInputs(item, def) : []),
+      ...(item.prompt_source ? [item.prompt_source] : []),
+    ];
+    for (const ref of refs) {
+      const fromKey = nodeKeyForStageRef(ref);
+      if (fromKey && fromKey !== item.id && visibleSet.has(fromKey)) {
+        edges.get(fromKey).add(item.id);
+      }
+    }
+  }
+
+  const tier = new Map(allKeys.map(k => [k, 0]));
+  const maxTier = Math.max(1, allKeys.length);
+  for (let pass = 0; pass < maxTier; pass++) {
+    let changed = false;
+    for (const u of allKeys) {
+      for (const v of edges.get(u)) {
+        const next = Math.min(maxTier, tier.get(u) + 1);
+        if (next > tier.get(v)) {
+          tier.set(v, next);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
+  const columns = new Map();
+  for (const k of allKeys) {
+    const col = tier.get(k);
+    if (!columns.has(col)) columns.set(col, []);
+    columns.get(col).push(k);
+  }
+
+  project.canvas.positions ||= {};
+  const colEntries = [...columns.entries()].sort((a, b) => a[0] - b[0]);
+  for (const [colIdx, keys] of colEntries) {
+    keys.sort((k1, k2) => {
+      const s1 = visibleSpine.indexOf(k1), s2 = visibleSpine.indexOf(k2);
+      if (s1 !== -1 || s2 !== -1) {
+        if (s1 !== -1 && s2 !== -1) return s1 - s2;
+        return s1 !== -1 ? -1 : 1;
+      }
+      const el1 = document.getElementById(k1);
+      const el2 = document.getElementById(k2);
+      return (el1?.offsetTop || 0) - (el2?.offsetTop || 0);
+    });
+
+    let y = 48;
+    const x = 48 + colIdx * 336;
+    for (const k of keys) {
+      const el = visibleSpine.includes(k) ? $(nodeIds[k]) : document.getElementById(k);
+      const height = el?.offsetHeight || 260;
+      const recipe = recipes.find(r => r.id === k);
+      if (recipe) recipe.position = { x, y };
+      else project.canvas.positions[k] = { x, y };
+      y += height + 28;
+    }
+  }
+
+  render();
+  if (typeof fitCanvas === "function") fitCanvas({ readableClamp: (recipes.length + 1) > 6 });
+  await saveCanvas();
+}
+
+if ($("canvas-undo")) $("canvas-undo").onclick = guarded(undoCanvas);
+if ($("canvas-redo")) $("canvas-redo").onclick = guarded(redoCanvas);
+if ($("tidy-canvas")) $("tidy-canvas").onclick = guarded(tidyCanvas);
+
+window.addEventListener("keydown", (event) => {
+  if (!$("scratchpad").hidden || document.querySelector("dialog[open]")) return;
+  const active = document.activeElement;
+  if (active && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable)) return;
+
+  if ((event.key === "Delete" || event.key === "Backspace") && selectedWire) {
+    event.preventDefault();
+    guarded(() => disconnectWire(selectedWire))();
+    return;
+  }
+
+  if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    const key = event.key.toLowerCase();
+    if (key === "z" && !event.shiftKey) {
+      event.preventDefault();
+      guarded(undoCanvas)();
+    } else if (key === "y" || (key === "z" && event.shiftKey)) {
+      event.preventDefault();
+      guarded(redoCanvas)();
+    }
+  }
+});

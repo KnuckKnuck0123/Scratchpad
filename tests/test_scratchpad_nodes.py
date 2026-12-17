@@ -1,6 +1,7 @@
 """Scratchpad's adapters are exercised with a fake Fal client."""
 
 from pathlib import Path
+import json
 import sys
 from types import SimpleNamespace
 
@@ -55,3 +56,100 @@ def test_scratchpad_cannot_fall_back_to_an_unreviewed_request(monkeypatch):
     node = scratchpad_nodes.node_classes(SimpleNamespace(client=reject))["ScratchpadFalRender"]()
     with pytest.raises(ValueError, match="cost review"):
         node.render("fal-ai/flux/schnell", "text-only test", "{}")
+
+
+def test_draw_detection_overlay_handles_normalized_and_pixel_boxes():
+    base = torch.zeros((1, 100, 120, 3), dtype=torch.float32)
+    annotated = scratchpad_nodes._draw_detection_overlay(
+        base,
+        [
+            {"box": [0.1, 0.2, 0.5, 0.6], "label": "window"},
+            {"box": [60, 20, 110, 80], "label": "facade"},
+        ],
+    )
+    assert annotated.shape == (1, 100, 120, 3)
+    assert annotated.dtype == torch.float32
+    assert float(annotated.max()) > 0.5
+
+
+def test_florence_detection_maps_text_input_and_returns_annotated_bboxes(monkeypatch):
+    captured = []
+    img = torch.zeros((1, 64, 64, 3), dtype=torch.float32)
+
+    def fake_result(client, endpoint, arguments):
+        captured.append((endpoint, dict(arguments)))
+        return {
+            "results": {
+                "bboxes": [{"box": [0.1, 0.1, 0.8, 0.8], "label": "roof"}],
+            }
+        }
+
+    monkeypatch.setitem(sys.modules, "comfy_execution.utils", SimpleNamespace(
+        get_executing_context=lambda: SimpleNamespace(prompt_id="det")))
+    monkeypatch.setattr(scratchpad_nodes, "upload", lambda client, image: "https://v3.fal.media/in.png")
+    monkeypatch.setattr(scratchpad_nodes, "provider_result", fake_result)
+    node = scratchpad_nodes.node_classes(SimpleNamespace(client=lambda pid: object()))["ScratchpadFalRender"]()
+
+    out_img, out_meta = node.render(
+        "fal-ai/florence-2-large/open-vocabulary-detection",
+        "roof, windows",
+        "{}",
+        image_1=img,
+    )
+    assert out_img.shape == (1, 64, 64, 3)
+    assert json.loads(out_meta)["bboxes"][0]["label"] == "roof"
+    assert captured[-1][1]["text_input"] == "roof, windows"
+    assert "prompt" not in captured[-1][1]
+
+    out_img2, out_meta2 = node.render(
+        "fal-ai/florence-2-large/object-detection",
+        "ignored prompt",
+        "{}",
+        image_1=img,
+    )
+    assert out_img2.shape == (1, 64, 64, 3)
+    assert json.loads(out_meta2)["bboxes"][0]["label"] == "roof"
+    assert "prompt" not in captured[-1][1]
+    assert "text_input" not in captured[-1][1]
+
+
+def test_sam2_combined_mask_and_patina_map_types_with_resize(monkeypatch):
+    img = torch.zeros((1, 32, 32, 3), dtype=torch.float32)
+    monkeypatch.setitem(sys.modules, "comfy_execution.utils", SimpleNamespace(
+        get_executing_context=lambda: SimpleNamespace(prompt_id="vision")))
+    monkeypatch.setattr(scratchpad_nodes, "upload", lambda client, image: "https://v3.fal.media/in.png")
+    node = scratchpad_nodes.node_classes(SimpleNamespace(client=lambda pid: object()))["ScratchpadFalRender"]()
+
+    # SAM2 combined_mask fallback
+    monkeypatch.setattr(
+        scratchpad_nodes,
+        "provider_result",
+        lambda client, endpoint, arguments: {"combined_mask": {"url": "https://v3.fal.media/mask.png"}},
+    )
+    monkeypatch.setattr(scratchpad_nodes, "image_tensor", lambda url: torch.ones((32, 32, 3), dtype=torch.float32))
+    out_mask, out_meta = node.render("fal-ai/sam2/auto-segment", "", "{}", image_1=img)
+    assert out_mask.shape == (1, 32, 32, 3)
+    assert out_meta == ""
+
+    # PATINA multi-map with different dimensions and map_types
+    monkeypatch.setattr(
+        scratchpad_nodes,
+        "provider_result",
+        lambda client, endpoint, arguments: {
+            "images": [
+                {"url": "https://v3.fal.media/albedo.png", "map_type": "basecolor"},
+                {"url": "https://v3.fal.media/normal.png", "map_type": "normal"},
+                {"url": "https://v3.fal.media/extra.png"},
+            ]
+        },
+    )
+
+    def fake_download(url):
+        if "albedo" in url:
+            return torch.full((48, 48, 3), 0.5, dtype=torch.float32)
+        return torch.full((24, 24, 3), 0.25, dtype=torch.float32)
+
+    monkeypatch.setattr(scratchpad_nodes, "image_tensor", fake_download)
+    out_pbr, out_pbr_meta = node.render("fal-ai/patina/material", "concrete", "{}")
+    assert out_pbr.shape == (3, 48, 48, 3)
+    assert json.loads(out_pbr_meta) == {"map_types": ["basecolor", "normal", "map_3"]}

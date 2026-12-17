@@ -4,23 +4,43 @@ const mask = document.createElement("canvas");
 const maskContext = mask.getContext("2d", { willReadFrequently: true });
 const context = $("canvas").getContext("2d");
 const positions = {
-  source: { x: 48, y: 348 }, a: { x: 464, y: 48 }, b: { x: 464, y: 704 },
-  selected: { x: 912, y: 348 }, edit: { x: 1360, y: 348 }, export: { x: 1808, y: 348 },
+  source: { x: 48, y: 240 }, a: { x: 400, y: 48 }, b: { x: 400, y: 480 },
+  selected: { x: 760, y: 240 }, edit: { x: 1120, y: 240 }, export: { x: 1480, y: 240 },
 };
 const nodeIds = {
   source: "source-card", a: "render-a-card", b: "render-b-card",
   selected: "selected-card", edit: "edit-card", export: "export-card",
 };
 const defaults = {
-  a: { prompt: $("prompt-a").value, model: "fal-ai/flux-2-pro/edit" },
-  b: { prompt: $("prompt-b").value, model: "fal-ai/flux-2-pro/edit" },
+  a: { prompt: $("prompt-a").value, model: "blackforestlabs/flux-3.1/edit-image" },
+  b: { prompt: $("prompt-b").value, model: "google/nano-banana-3/edit" },
 };
 const coreModelOperations = {
   "model-a": "render_a", "model-b": "render_b", model: "edit",
   "model-background": "background", "model-segment": "segment", "model-upscale": "upscale",
 };
 const extraModelOperations = ["background", "segment", "upscale"];
+const DEFAULT_OPERATION_CATEGORIES = {
+  text_image: "text-to-image",
+  text_image_four: "text-to-image",
+  render_a: "image-to-image",
+  render_b: "image-to-image",
+  render: "image-to-image",
+  sketch_render: "image-to-image",
+  edit: "image-to-image",
+  remove: "image-to-image",
+  background: "image-to-image",
+  upscale: "image-to-image",
+  video: "image-to-video",
+  mesh: "image-to-3d",
+  depth: "image-to-image",
+  material_id: "image-to-image",
+  detect: "image-to-image",
+  pbr_text: "text-to-image",
+  pbr_extract: "image-to-image",
+};
 let modelChoices = {};
+let operationCategories = { ...DEFAULT_OPERATION_CATEGORIES };
 let catalogModels = [];
 let modelCatalogContext = null;
 let modelCatalogLimit = 50;
@@ -33,20 +53,215 @@ let undo = [];
 let panDrag = null;
 let cardDrag = null;
 let polling = false;
+let monitorPromise = null;
+let jobTimerInterval = null;
+const jobStartFallbacks = new Map();
 let opening = false;
 let saveTimer;
+let toastTimer;
 let currentEditId = null;
-let view = { x: 32, y: 32, zoom: 0.7 };
+let inspectedRecipeId = null;
+let selectedCardId = null;
+let spaceDown = false;
+let lightboxState = null;
+let view = { x: 32, y: 32, zoom: 0.75 };
+let allProjectsCache = [];
+let trashedProjectsCache = [];
+let activeHubTab = "saved";
+
+function selectCard(id) {
+  selectedCardId = id || null;
+  document.querySelectorAll(".node.selected").forEach((node) => node.classList.remove("selected"));
+  if (selectedCardId) {
+    const el = document.getElementById(selectedCardId) || (nodeIds[selectedCardId] && $(nodeIds[selectedCardId]));
+    if (el) el.classList.add("selected");
+  }
+}
+
+function hydrateStaticIcons() {
+  if (typeof uiIcon !== "function") return;
+  const savedCount = allProjectsCache.filter((item) => !item.draft).length;
+  const specs = [
+    ["projects-open", "layers", savedCount > 0 ? "Projects (" + savedCount + ")" : "Projects", 14],
+    ["header-save-project", "check", "Save", 14],
+    ["pavilion-sample", "image", "Pavilion sketch", 14],
+    ["scratch-pen", "pen", "Pen", 14],
+    ["scratch-eraser", "eraser", "Eraser", 14],
+    ["scratch-undo", "undo", "Undo", 14],
+    ["scratch-grid", "grid", "Grid", 14],
+    ["recipes-open", "plus", "Add Node", 14],
+    ["templates-open", "layers", "Templates", 14],
+    ["settings-open", "settings", "Settings", 14],
+    ["more-menu-btn", "more", "", 15],
+    ["fit", "fit", "Fit", 14],
+    ["zoom-in", "zoom-in", "", 14],
+    ["zoom-out", "minus", "", 14],
+    ["canvas-undo", "undo", "Undo", 14],
+    ["canvas-redo", "redo", "Redo", 14],
+    ["tidy-canvas", "tidy", "Tidy", 14],
+    ["toolbar-fanout", "columns", "Fan Out", 14],
+    ["toolbar-run-all", "sparkles", "Run All", 14],
+    ["source-fanout", "columns", "Compare Models…", 14],
+    ["lightbox-download", "download", "Download", 14],
+    ["lightbox-send", "send", "Send to node…", 14],
+    ["lightbox-comfy", "comfy", "Open in ComfyUI", 14],
+  ];
+  for (const [id, iconName, text, size] of specs) {
+    const el = $(id);
+    if (!el) continue;
+    el.replaceChildren(uiIcon(iconName, size));
+    if (text) el.append(document.createTextNode(text));
+  }
+  if (typeof window.updateSettingsKeyIndicator === "function" && typeof providerSettingsCache !== "undefined") {
+    window.updateSettingsKeyIndicator(providerSettingsCache);
+  }
+}
+
+function setEngineOnline(online) {
+  const badge = $("engine-offline-badge");
+  if (badge) badge.hidden = !!online;
+}
 
 async function api(route, data) {
   const options = data === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
   };
-  const response = await fetch("api/" + route, options);
+  let response;
+  try {
+    response = await fetch("api/" + route, options);
+  } catch (err) {
+    if (err instanceof TypeError || err?.name === "TypeError") {
+      setEngineOnline(false);
+      throw new Error("ComfyUI Desktop is offline. Start ComfyUI Desktop and retry.");
+    }
+    throw err;
+  }
+  setEngineOnline(true);
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || response.statusText);
   return result;
 }
+
+function showStatus(message, { sticky = false } = {}) {
+  const toast = $("status-toast");
+  if (!toast) return;
+  clearTimeout(toastTimer);
+  toast.classList.remove("is-running");
+  if (!message) {
+    toast.hidden = true;
+    return;
+  }
+  toast.textContent = message;
+  toast.hidden = false;
+  if (!sticky) {
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 3500);
+  }
+}
+
+function activeJobStartedMs() {
+  const metaStart = window.activeJobMeta?.startedAt;
+  if (Number.isFinite(metaStart)) return metaStart;
+  const parsed = Date.parse(project?.job?.started_at);
+  if (Number.isFinite(parsed)) return parsed;
+  const key = project?.job?.id || "__active__";
+  if (!jobStartFallbacks.has(key)) jobStartFallbacks.set(key, Date.now());
+  return jobStartFallbacks.get(key);
+}
+
+function activeRunningCardId() {
+  return project?.job?.recipe_id ||
+    window.activeJobMeta?.recipeId ||
+    ({
+      render_a: "render-a-card",
+      render_b: "render-b-card",
+      edit: "edit-card",
+      remove: "edit-card",
+      background: "edit-card",
+      cutout: "edit-card",
+      export: "export-card",
+      upscale: "export-card",
+    }[project?.job?.operation]) ||
+    null;
+}
+
+window.updateLiveRunningUI = () => {
+  document.querySelectorAll(".node.is-running").forEach((el) => el.classList.remove("is-running"));
+  document.querySelectorAll(".running-overlay").forEach((el) => { el.hidden = true; });
+  if (typeof recipeNodes !== "undefined") {
+    for (const parts of recipeNodes.values()) {
+      if (typeof parts.updateRunButtonLabel === "function") parts.updateRunButtonLabel();
+    }
+  }
+
+  const toast = $("status-toast");
+  if (!project?.job) {
+    if (jobTimerInterval) {
+      clearInterval(jobTimerInterval);
+      jobTimerInterval = null;
+    }
+    if (toast) toast.classList.remove("is-running");
+    return;
+  }
+
+  if (!jobTimerInterval) {
+    jobTimerInterval = setInterval(window.updateLiveRunningUI, 1000);
+  }
+  const elapsed = Math.max(0, Math.floor((Date.now() - activeJobStartedMs()) / 1000));
+  const op = project.job.operation || "";
+  const endpoint = window.activeJobMeta?.endpoint || project.job.endpoint;
+  const label = (endpoint && typeof modelDisplayName === "function")
+    ? modelDisplayName(op, endpoint)
+    : (endpoint || op.replaceAll("_", " ") || "job");
+
+  if (toast) {
+    clearTimeout(toastTimer);
+    const batchPrefix = window.batchQueueState?.active
+      ? "Batch " + window.batchQueueState.current + " / " + window.batchQueueState.total + " · "
+      : "";
+    const statusText = batchPrefix + (project.job.state === "save_failed"
+      ? "Generation finished — retry local save"
+      : "Running " + label + " · " + elapsed + "s");
+    const dot = document.createElement("span");
+    dot.className = "toast-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const textEl = document.createElement("span");
+    textEl.className = "toast-text";
+    textEl.textContent = statusText;
+    toast.replaceChildren(dot, textEl);
+    if (window.batchQueueState?.active && !window.batchQueueState.cancelRequested) {
+      const stopBtn = document.createElement("button");
+      stopBtn.type = "button";
+      stopBtn.id = "toast-stop-batch";
+      stopBtn.className = "toast-stop-btn";
+      stopBtn.textContent = "Stop queue";
+      stopBtn.onclick = () => window.cancelBatchRun?.();
+      toast.append(stopBtn);
+    }
+    toast.classList.add("is-running");
+    toast.hidden = false;
+  }
+
+  const cardId = activeRunningCardId();
+  const cardEl = cardId ? document.getElementById(cardId) : null;
+  if (cardEl) {
+    cardEl.classList.add("is-running");
+    const parts = typeof recipeNodes !== "undefined" ? recipeNodes.get(cardId) : null;
+    if (parts) {
+      if (parts.runningOverlay) parts.runningOverlay.hidden = false;
+      if (parts.runningOverlayText) {
+        parts.runningOverlayText.textContent = project.job.state === "save_failed"
+          ? "Generation finished — retry save"
+          : "Rendering " + label + " · " + elapsed + "s";
+      }
+      if (parts.runButton) {
+        const spinner = document.createElement("span");
+        spinner.className = "spinner";
+        spinner.setAttribute("aria-hidden", "true");
+        parts.runButton.replaceChildren(spinner, document.createTextNode("Running… " + elapsed + "s"));
+      }
+    }
+  }
+};
 
 function fail(error) {
   $("error").textContent = error.message || String(error);
@@ -87,11 +302,70 @@ function editsForBase() {
 }
 
 function stageLabel(stage) {
+  if (stage?.map_type) return "PBR · " + String(stage.map_type).toUpperCase();
   if (stage.operation === "text_image_four") return "Variation " + stage.variation;
   if (stage.operation === "text_image") return "Text to Image";
-  const names = { render_a: "Render A", render_b: "Render B", sketch_render: "Sketch to Render", edit: "Masked edit", remove: "Object removal",
-    background: "Background removal", cutout: "Cutout", export: "PNG export", upscale: "Topaz 2×", segment: "Selection", render: "Reference render", compare: "Comparison board", video: "Video", mesh: "3D model" };
+  const names = {
+    render_a: "Render A", render_b: "Render B", sketch_render: "Sketch to Render",
+    edit: "Masked edit", remove: "Object removal", background: "Background removal",
+    cutout: "Cutout", export: "PNG export", upscale: "Upscale 2×",
+    local_upscale: "Local Upscale", local_canny: "Canny Edge",
+    gemini_render: "Gemini Render", llm_partner: "Design Partner",
+    segment: "Selection", render: "Reference render", compare: "Comparison board",
+    video: "Video", mesh: "3D model",
+    depth: "Depth Map", material_id: "Material ID", detect: "Object Detection",
+    pbr_text: "PBR Material", pbr_extract: "PBR Maps",
+  };
   return names[stage.operation] || stage.operation;
+}
+
+function isFreeform() {
+  if (!project) return true;
+  if (project.canvas?.mode === "freeform") return true;
+  if (project.canvas?.mode === "studio") return false;
+  const hasRecipes = (project.canvas?.recipes || []).length > 0;
+  const hasSpineStages = (project.stages || []).some((s) => ["render_a", "render_b", "edit", "remove"].includes(s.operation));
+  return hasRecipes && !hasSpineStages;
+}
+
+function applyCanvasMode() {
+  const freeform = isFreeform();
+  for (const key of ["a", "b", "selected", "edit", "export"]) {
+    const el = $(nodeIds[key]);
+    if (el) el.hidden = freeform;
+  }
+  const toggle = $("freeform-toggle");
+  if (toggle) {
+    toggle.setAttribute("aria-pressed", String(!freeform));
+    toggle.textContent = freeform ? "Show Classic Spine" : "Hide Classic Spine";
+  }
+}
+
+async function openInComfy(payload) {
+  if (!project) return;
+  $("error").hidden = true;
+  await saveMask();
+  await saveCanvas();
+  const result = await api("export-comfy-graph", { id: project.id, ...payload });
+  const title = result.title || "Scratchpad Workflow";
+  const graph = result.graph || result.api_graph;
+  if (!graph) throw new Error("No ComfyUI graph was returned.");
+  if (window.parent !== window) {
+    window.parent.postMessage({ type: "scratchpad-open-graph", title, graph }, location.origin);
+    showStatus("Opened \"" + title + "\" in ComfyUI (" + (result.node_count || "?") + " nodes).");
+  } else {
+    const safeName = title.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "scratchpad-workflow";
+    const blob = new Blob([JSON.stringify(graph, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = safeName + ".comfyui.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showStatus("Downloaded " + link.download + " (" + (result.node_count || "?") + " nodes).");
+  }
 }
 
 function preview(id, file, emptyId) {
@@ -107,11 +381,20 @@ function controls() {
     button.disabled = !project || busy || (!!selector && !selectedModelAvailable(selector));
   });
   for (const id of Object.keys(coreModelOperations)) $(id).disabled = busy || !project;
-  for (const id of ["pick-a", "pick-b", "use-source", "mask-open", "selected-video", "selected-mesh", "selected-send", "projects", "sample"]) {
-    $(id).disabled = busy || (!project && !["projects", "sample"].includes(id));
+  for (const id of ["pick-a", "pick-b", "use-source", "source-fanout", "mask-open", "selected-video", "selected-mesh", "selected-send", "projects", "sample", "pavilion-sample", "tidy-canvas", "freeform-toggle", "toolbar-fanout"]) {
+    if ($(id)) $(id).disabled = busy || (!project && !["projects", "sample", "pavilion-sample"].includes(id));
   }
+  document.querySelectorAll(".open-comfy-btn").forEach((button) => {
+    button.disabled = !project || busy;
+  });
   $("scratch-open").disabled = busy;
+  if ($("projects-open")) $("projects-open").disabled = busy;
+  if ($("header-save-project")) $("header-save-project").disabled = busy || !project;
+  if ($("header-project-title")) $("header-project-title").disabled = busy || !project;
   $("trash-project").disabled = busy || !project;
+  if ($("project-rename")) $("project-rename").disabled = busy || !project;
+  if ($("save-as-template")) $("save-as-template").disabled = !project || !(project.canvas?.recipes?.length);
+  $("history-open").disabled = !project;
   $("bundle-import").disabled = busy;
   $("bundle-export").disabled = opening || !project;
   $("pick-a").disabled ||= !latest("render_a");
@@ -122,18 +405,23 @@ function controls() {
   const hasExport = !!$("export-stage").value;
   $("export").disabled ||= !hasExport;
   $("upscale").disabled ||= !hasExport || $("export-stage").value === "source";
-  $("status").textContent = project?.job
-    ? project.job.state === "save_failed" ? "Generation finished. Retry the local download to keep this output."
-      : "Running " + project.job.operation.replaceAll("_", " ") + " in ComfyUI · this run is saved."
-    : project ? "Each render runs separately. Pick the result that feeds your edit." : "Open an image or the building sample to begin.";
+  if (!project) {
+    showStatus("");
+  }
   recipeControls();
+  if (typeof updateHistoryButtons === "function") updateHistoryButtons();
+  if (typeof window.updateLiveRunningUI === "function") window.updateLiveRunningUI();
+  if (typeof updateRunAllButton === "function") updateRunAllButton();
   $("retry-save").hidden = $("viewport").hidden || project?.job?.state !== "save_failed";
 }
 
 function render() {
-  if (!project) { controls(); arrange(); return; }
+  if (!project) { updateHeaderProjectBar(); controls(); arrange(); return; }
+  applyCanvasMode();
   $("project-name").textContent = project.name;
   $("dimensions").textContent = project.width + " × " + project.height;
+  $("source-preview").width = project.width;
+  $("source-preview").height = project.height;
   preview("source-preview", "source.png", "source-empty");
   for (const slot of ["a", "b"]) {
     const stage = latest("render_" + slot);
@@ -170,9 +458,8 @@ function render() {
   if (output) {
     $("download").href = media(output.file);
     $("export-info").textContent = stageLabel(output) + " · " + output.width + " × " + output.height;
-  } else $("export-info").textContent = "Export a selected render or a completed edit.";
+  } else $("export-info").textContent = "Export a render or edit.";
   $("masks").replaceChildren();
-  // Only offer masks created for this selected base.
   const maskNames = new Set([project.mask]);
   for (const stage of project.stages) {
     if (stage.operation === "segment" && (stage.base_stage || null) === project.active_base) maskNames.add(stage.file);
@@ -181,6 +468,8 @@ function render() {
   $("masks").value = project.mask;
   renderHistory();
   renderRecipeCards();
+  if (inspectedRecipeId && typeof renderInspector === "function") renderInspector();
+  updateHeaderProjectBar();
   controls();
   arrange();
 }
@@ -188,14 +477,20 @@ function render() {
 function renderHistory() {
   $("stages").replaceChildren();
   for (const stage of project.stages) {
-    const button = document.createElement("button");
-    button.className = "stage";
-    const image = document.createElement("img");
-    image.src = media(["video", "mesh"].includes(stage.media_type) ? stage.preview_file || "source.png" : stage.file); image.alt = stageLabel(stage);
+    const tile = document.createElement("div");
+    tile.className = "stage";
+    const selectBtn = document.createElement("button");
+    selectBtn.className = "stage-select";
+    if (stage.media_type !== "text") {
+      const image = document.createElement("img");
+      image.src = media(["video", "mesh"].includes(stage.media_type) ? stage.preview_file || "source.png" : stage.file);
+      image.alt = stageLabel(stage);
+      selectBtn.append(image);
+    }
     const label = document.createElement("span");
-    label.textContent = stageLabel(stage) + " · " + (["video", "mesh"].includes(stage.media_type) ? stage.media_type.toUpperCase() : stage.width + " × " + stage.height);
-    button.append(image, label);
-    button.onclick = guarded(async () => {
+    label.textContent = stageLabel(stage) + " · " + (stage.media_type === "text" ? "TEXT" : ["video", "mesh"].includes(stage.media_type) ? stage.media_type.toUpperCase() : stage.width + " × " + stage.height);
+    selectBtn.append(label);
+    selectBtn.onclick = guarded(async () => {
       if (stage.media_type === "mesh") {
         $("history-dialog").close();
         await openMesh(stage);
@@ -219,7 +514,24 @@ function renderHistory() {
       }
       $("history-dialog").close();
     });
-    $("stages").append(button);
+    const comfyBtn = document.createElement("button");
+    comfyBtn.type = "button";
+    comfyBtn.className = "stage-comfy";
+    comfyBtn.textContent = "Open in ComfyUI";
+    comfyBtn.onclick = guarded(async () => {
+      await openInComfy({
+        stage_id: stage.id,
+        operation: stage.operation,
+        endpoint: stage.endpoint,
+        prompt: stage.prompt,
+        recipe_id: stage.recipe_id,
+        provider: stage.provider,
+        system_role: stage.system_role,
+      });
+      if (window.parent !== window) $("history-dialog").close();
+    });
+    tile.append(selectBtn, comfyBtn);
+    $("stages").append(tile);
   }
 }
 
@@ -227,17 +539,130 @@ function comparison() {
   $("edit-after").style.clipPath = "inset(0 " + (100 - Number($("slider").value)) + "% 0 0)";
 }
 
+function formatRelativeTime(iso) {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return diffMin + "m ago";
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return diffHr + "h ago";
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return diffDay + "d ago";
+  const diffMo = Math.floor(diffDay / 30);
+  if (diffMo < 12) return diffMo + "mo ago";
+  return Math.floor(diffMo / 12) + "y ago";
+}
+
+function projectThumbUrl(item) {
+  return "media?id=" + encodeURIComponent(item.id) + "&file=" + encodeURIComponent(item.preview_file || "source.png");
+}
+
+function setProjectsButtonLabel(savedCount) {
+  const btn = $("projects-open");
+  if (!btn) return;
+  const label = savedCount > 0 ? "Projects (" + savedCount + ")" : "Projects";
+  btn.replaceChildren();
+  if (typeof uiIcon === "function") btn.append(uiIcon("layers", 14));
+  btn.append(document.createTextNode(label));
+}
+
+function updateHeaderProjectBar() {
+  const bar = $("header-project-bar");
+  if (!bar) return;
+  const active = !!(project && $("scratchpad").hidden);
+  bar.hidden = !active;
+  if (!active) {
+    if ($("header-project-input")) $("header-project-input").hidden = true;
+    if ($("header-project-title")) $("header-project-title").hidden = false;
+    return;
+  }
+  const isDraft = !!project.draft;
+  if ($("header-draft-badge")) $("header-draft-badge").hidden = !isDraft;
+  if ($("header-save-project")) $("header-save-project").hidden = !isDraft;
+  const titleBtn = $("header-project-title");
+  const input = $("header-project-input");
+  if (titleBtn) titleBtn.textContent = project.name;
+  const editing = !!(input && !input.hidden && document.activeElement === input);
+  if (!editing) {
+    if (input) input.hidden = true;
+    if (titleBtn) titleBtn.hidden = false;
+  }
+}
+
 function showScratchpad(show) {
   $("scratchpad").hidden = !show;
+  $("viewport").hidden = show;
+  $("recipes-open").hidden = show;
   $("scratch-open").setAttribute("aria-pressed", String(show));
-  for (const id of ["viewport", "project-toolbar", "project-footer"]) $(id).hidden = show;
   if (show) {
     project = null;
     source = null;
+    inspectedRecipeId = null;
+    selectCard(null);
+    if ($("inspector")) $("inspector").hidden = true;
     $("projects").value = "";
     $("error").hidden = true;
+    showStatus("");
   }
+  updateHeaderProjectBar();
   controls();
+}
+
+function syncUiFromCanvas() {
+  if (!project) return;
+  project.canvas.options ||= {};
+  view = { ...(project.canvas.view || { x: 32, y: 32, zoom: 0.75 }) };
+  if (!Number.isFinite(view.zoom) || view.zoom < 0.35 || view.zoom > 1.25) {
+    view.zoom = 0.75;
+  }
+  for (const slot of ["a", "b"]) {
+    const settings = project.canvas.options[slot] || defaults[slot];
+    $("prompt-" + slot).value = settings.prompt;
+    fillModelSelect($("model-" + slot), "render_" + slot, settings.model);
+  }
+  $("prompt").value = project.canvas.edit_prompt || $("prompt").defaultValue;
+  fillModelSelect($("model"), "edit", project.canvas.edit_model);
+  for (const operation of extraModelOperations) {
+    fillModelSelect($("model-" + operation), operation, project.canvas.models?.[operation]);
+  }
+}
+
+function fitCanvas({ readableClamp = true } = {}) {
+  const cards = [...document.querySelectorAll(".node")].filter((card) => !card.hidden);
+  if (!cards.length || !viewport.clientWidth || !viewport.clientHeight) return;
+  const minX = Math.min(...cards.map((card) => card.offsetLeft));
+  const minY = Math.min(...cards.map((card) => card.offsetTop));
+  const maxX = Math.max(...cards.map((card) => card.offsetLeft + card.offsetWidth));
+  const maxY = Math.max(...cards.map((card) => card.offsetTop + card.offsetHeight));
+  const spanW = Math.max(1, maxX - minX);
+  const spanH = Math.max(1, maxY - minY);
+
+  const padTop = 64;
+  const padBottom = 108;
+  const padSide = 36;
+  const safeW = Math.max(160, viewport.clientWidth - padSide * 2);
+  const safeH = Math.max(160, viewport.clientHeight - padTop - padBottom);
+  const rawZoom = Math.min(safeW / spanW, safeH / spanH, 1);
+
+  if (readableClamp && rawZoom < 0.42) {
+    const zoom = 0.62;
+    view = {
+      x: padSide - minX * zoom,
+      y: padTop - minY * zoom,
+      zoom,
+    };
+  } else {
+    const zoom = Math.max(0.35, Math.min(1, rawZoom));
+    view = {
+      x: padSide + Math.max(0, (safeW - spanW * zoom) / 2) - minX * zoom,
+      y: padTop + Math.max(0, (safeH - spanH * zoom) / 2) - minY * zoom,
+      zoom,
+    };
+  }
+  arrange();
 }
 
 async function openProject(value) {
@@ -245,32 +670,42 @@ async function openProject(value) {
   try {
     project = value;
     currentEditId = null;
+    inspectedRecipeId = null;
+    selectCard(null);
+    if ($("inspector")) $("inspector").hidden = true;
     source = null; dirty = false; undo = [];
-    view = { ...project.canvas.view };
-    for (const slot of ["a", "b"]) {
-      const settings = project.canvas.options[slot] || defaults[slot];
-      $("prompt-" + slot).value = settings.prompt;
-      fillModelSelect($("model-" + slot), "render_" + slot, settings.model);
-    }
-    $("prompt").value = project.canvas.edit_prompt || $("prompt").defaultValue;
-    fillModelSelect($("model"), "edit", project.canvas.edit_model);
-    for (const operation of extraModelOperations) {
-      fillModelSelect($("model-" + operation), operation, project.canvas.models?.[operation]);
-    }
+    if (typeof resetCanvasHistory === "function") resetCanvasHistory();
+    syncUiFromCanvas();
     $("projects").value = project.id;
     showScratchpad(false);
+    updateHeaderProjectBar();
     $("error").hidden = !project.error;
     if (project.error) fail(project.error);
     render();
+    const fitAll = (project.canvas?.recipes?.length || 0) <= 6;
+    requestAnimationFrame(() => fitCanvas({ readableClamp: !fitAll }));
   } finally { opening = false; controls(); }
   if (project.job) monitor();
 }
 
+function syncProjectsSelectAndBadge(items) {
+  allProjectsCache = items;
+  const counts = new Map();
+  for (const item of items) counts.set(item.name, (counts.get(item.name) || 0) + 1);
+  $("projects").replaceChildren(new Option("Choose a project", ""));
+  for (const item of items) {
+    const label = counts.get(item.name) > 1 ? item.name + " · #" + item.id.slice(0, 4) : item.name;
+    $("projects").add(new Option(label, item.id));
+  }
+  if (project && $("scratchpad").hidden) $("projects").value = project.id;
+  const savedCount = items.filter((item) => !item.draft).length;
+  setProjectsButtonLabel(savedCount);
+  updateHeaderProjectBar();
+}
+
 async function listProjects() {
   const items = await api("projects");
-  $("projects").replaceChildren(new Option("Choose a project", ""));
-  for (const item of items) $("projects").add(new Option(item.name, item.id));
-  if (project && $("scratchpad").hidden) $("projects").value = project.id;
+  syncProjectsSelectAndBadge(items);
   return items;
 }
 
@@ -317,89 +752,247 @@ async function run(operation) {
   });
 }
 
-async function monitor() {
-  if (polling) return;
-  polling = true;
-  try {
-    while (project?.job) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const id = project.id;
-      const updated = await api("project?id=" + id);
-      if (project.id !== id) break;
-      updated.canvas = project.canvas;
-      project = updated;
-      if (project.job?.state === "save_failed") {
-        fail(project.error); controls(); break;
+function monitor() {
+  if (monitorPromise) return monitorPromise;
+  monitorPromise = (async () => {
+    polling = true;
+    try {
+      while (project?.job) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const id = project?.id;
+        if (!id) break;
+        const updated = await api("project?id=" + id);
+        if (!project || project.id !== id) break;
+        updated.canvas = project.canvas;
+        project = updated;
+        if (project.job?.state === "save_failed") {
+          fail(project.error);
+          controls();
+          break;
+        }
+        if (!project.job) {
+          if (project.error) fail(project.error);
+          else {
+            showStatus("Done.");
+            listProjects().catch(() => {});
+          }
+          const last = project.stages.at(-1);
+          if (last?.operation === "segment" && $("mask-dialog").open) await readMask(project.mask);
+          render();
+        }
+        controls();
       }
-      if (!project.job) {
-        if (project.error) fail(project.error);
-        const last = project.stages.at(-1);
-        if (last?.operation === "segment" && $("mask-dialog").open) await readMask(project.mask);
-        render();
-      }
-      controls();
+    } catch (error) {
+      fail(error);
+    } finally {
+      polling = false;
+      monitorPromise = null;
     }
-  } catch (error) { fail(error); } finally { polling = false; }
+  })();
+  return monitorPromise;
 }
 
 function arrange() {
   const layout = project?.canvas.positions || {};
+  const freeform = isFreeform();
   for (const [key, id] of Object.entries(nodeIds)) {
+    const el = $(id);
+    if (el.hidden) continue;
     const pos = layout[key] || positions[key];
-    $(id).style.left = pos.x + "px"; $(id).style.top = pos.y + "px";
+    el.style.left = pos.x + "px"; el.style.top = pos.y + "px";
   }
   for (const item of project?.canvas.recipes || []) {
     const card = document.getElementById(item.id);
     if (card) { card.style.left = item.position.x + "px"; card.style.top = item.position.y + "px"; }
   }
-  const allCards = [...document.querySelectorAll(".node")];
-  $("board").style.width = Math.max(2300, ...allCards.map(card => card.offsetLeft + card.offsetWidth + 96)) + "px";
-  $("board").style.height = Math.max(1300, ...allCards.map(card => card.offsetTop + card.offsetHeight + 96)) + "px";
+  const allCards = [...document.querySelectorAll(".node")].filter(card => !card.hidden);
+  $("board").style.width = Math.max(2000, ...allCards.map(card => card.offsetLeft + card.offsetWidth + 96)) + "px";
+  $("board").style.height = Math.max(1200, ...allCards.map(card => card.offsetTop + card.offsetHeight + 96)) + "px";
   $("board").style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.zoom + ")";
   $("zoom").textContent = Math.round(view.zoom * 100) + "%";
   $("connections").replaceChildren();
-  const routes = [["source", "a"], ["source", "b"], ["a", "selected"], ["b", "selected"], ["selected", "edit"], ["edit", "export"]];
-  for (const [from, to] of routes) {
-    const left = $(nodeIds[from]), right = $(nodeIds[to]);
-    const x1 = left.offsetLeft + left.offsetWidth, y1 = left.offsetTop + 28;
-    const x2 = right.offsetLeft, y2 = right.offsetTop + 28;
-    const middle = (x1 + x2) / 2;
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", "M " + x1 + " " + y1 + " C " + middle + " " + y1 + ", " + middle + " " + y2 + ", " + x2 + " " + y2);
-    if (project && ((from === "a" && latest("render_a")?.id === project.active_base) ||
-        (from === "b" && latest("render_b")?.id === project.active_base) || from === "selected" || from === "edit")) path.classList.add("active");
-    $("connections").append(path);
+  if (!freeform) {
+    const routes = [["source", "a"], ["source", "b"], ["a", "selected"], ["b", "selected"], ["selected", "edit"], ["edit", "export"]];
+    for (const [from, to] of routes) {
+      const left = $(nodeIds[from]), right = $(nodeIds[to]);
+      if (left.hidden || right.hidden) continue;
+      const x1 = left.offsetLeft + left.offsetWidth, y1 = left.offsetTop + 18;
+      const x2 = right.offsetLeft, y2 = right.offsetTop + 18;
+      const middle = (x1 + x2) / 2;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M " + x1 + " " + y1 + " C " + middle + " " + y1 + ", " + middle + " " + y2 + ", " + x2 + " " + y2);
+      if (project && ((from === "a" && latest("render_a")?.id === project.active_base) ||
+          (from === "b" && latest("render_b")?.id === project.active_base) || from === "selected" || from === "edit")) path.classList.add("active");
+      $("connections").append(path);
+    }
   }
   recipeConnections();
+  if (typeof syncSelectedWireClass === "function") syncSelectedWireClass();
 }
 
 function zoomAt(zoom, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
-  const next = Math.max(0.25, Math.min(1.8, zoom));
+  const next = Math.max(0.25, Math.min(1.6, zoom));
   view.x = x - (x - view.x) * next / view.zoom;
   view.y = y - (y - view.y) * next / view.zoom;
   view.zoom = next; arrange(); saveSoon();
 }
 
 viewport.addEventListener("wheel", (event) => {
-  if (event.target.closest("textarea,select")) return;
+  if (event.target.closest("textarea,select,.inspector")) return;
   event.preventDefault();
   const rect = viewport.getBoundingClientRect();
   zoomAt(view.zoom * Math.exp(-event.deltaY * 0.001), event.clientX - rect.left, event.clientY - rect.top);
 }, { passive: false });
 viewport.onpointerdown = (event) => {
+  if (spaceDown && event.button === 0) {
+    event.preventDefault();
+    panDrag = { x: event.clientX, y: event.clientY, view: { ...view } };
+    viewport.classList.add("panning");
+    viewport.setPointerCapture(event.pointerId);
+    return;
+  }
+  const portOut = event.target.closest(".port.out");
+  if (portOut && typeof startWireDrag === "function") {
+    startWireDrag(event, portOut);
+    return;
+  }
+  if (event.target.closest(".inspector,.canvas-pill,.status-toast")) return;
+  const hitNode = event.target.closest(".node");
+  if (hitNode) selectCard(hitNode.dataset.node);
   const title = event.target.closest(".node-title");
   if (event.target.closest("button")) return;
   if (title) {
-    const key = title.closest(".node").dataset.node;
+    const node = title.closest(".node");
+    const key = node.dataset.node;
+    selectCard(key);
+    if (typeof clearSelectedWire === "function") clearSelectedWire();
     const pos = project?.canvas.recipes?.find(item => item.id === key)?.position || project?.canvas.positions?.[key] || positions[key];
-    cardDrag = { key, x: event.clientX, y: event.clientY, position: { ...pos } };
-  } else if (!event.target.closest(".node")) {
+    cardDrag = { key, x: event.clientX, y: event.clientY, position: { ...pos }, snapshot: typeof snapshotCanvas === "function" ? snapshotCanvas() : null, moved: false };
+  } else if (!hitNode) {
+    selectCard(null);
+    if (typeof clearSelectedWire === "function") clearSelectedWire();
     panDrag = { x: event.clientX, y: event.clientY, view: { ...view } };
     viewport.classList.add("panning");
   } else return;
   viewport.setPointerCapture(event.pointerId);
 };
+viewport.addEventListener("dblclick", (event) => {
+  if (!project || project.job) return;
+  if (event.target.closest(".node,.inspector,.canvas-pill,.status-toast,#connections path")) return;
+  if (typeof clientToBoard === "function") {
+    openRecipeLibrary(null, clientToBoard(event.clientX, event.clientY));
+  }
+});
+viewport.addEventListener("dragover", (event) => {
+  if (!project || project.job || $("viewport").hidden) return;
+  if (!Array.from(event.dataTransfer?.types || []).includes("Files")) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  if ($("canvas-drop-overlay")) $("canvas-drop-overlay").hidden = false;
+});
+viewport.addEventListener("dragleave", (event) => {
+  const overlay = $("canvas-drop-overlay");
+  if (overlay && !viewport.contains(event.relatedTarget)) overlay.hidden = true;
+});
+viewport.addEventListener("drop", (event) => {
+  const overlay = $("canvas-drop-overlay");
+  if (overlay) overlay.hidden = true;
+  if (!project || project.job || $("viewport").hidden) return;
+  if (!Array.from(event.dataTransfer?.types || []).includes("Files")) return;
+  event.preventDefault();
+  const files = [...(event.dataTransfer?.files || [])];
+  if (files.length !== 1) {
+    fail(new Error("Drop one local image at a time."));
+    return;
+  }
+  const file = files[0];
+  if (!file.type || !file.type.startsWith("image/")) {
+    fail(new Error("Drop an image file (PNG, JPEG, WebP)."));
+    return;
+  }
+  if (file.size > 24 * 1024 * 1024) {
+    fail(new Error("Choose an image under 24 MB."));
+    return;
+  }
+  const dropX = event.clientX;
+  const dropY = event.clientY;
+  guarded(async () => {
+    const pid = project.id;
+    await saveCanvas();
+    const saved = await api("reference", { id: pid, image: await fileData(file), name: file.name });
+    if (!project || project.id !== pid) return;
+    project = saved;
+    const ref = project.references?.at(-1);
+    if (!ref) throw new Error("Could not save reference image.");
+    const activeId = inspectedRecipeId || selectedCardId;
+    const activeItem = project.canvas?.recipes?.find(r => r.id === activeId);
+    const activeDef = activeItem && recipeDefinitions.find(d => d.id === activeItem.type);
+    if (activeItem && activeDef?.reference) {
+      if (typeof recordCanvasUndo === "function") recordCanvasUndo();
+      activeItem.reference_file = ref.file;
+      render();
+      if (inspectedRecipeId === activeItem.id && typeof renderInspector === "function") renderInspector();
+      await saveCanvas();
+      showStatus("Attached \"" + file.name + "\" as style reference.");
+    } else {
+      const def = recipeDefinitions.find(d => d.id === "image-edit") || recipeDefinitions.find(d => d.id === "reference");
+      if (!def) throw new Error("Image Edit recipe is not loaded yet.");
+      const pos = typeof clientToBoard === "function" ? clientToBoard(dropX, dropY) : null;
+      const created = await addRecipe(def, null, pos);
+      if (created) {
+        created.reference_file = ref.file;
+        await saveCanvas();
+        render();
+        if (typeof selectCard === "function") selectCard(created.id);
+        if (typeof openInspector === "function") openInspector(created.id);
+        showStatus("Added \"" + file.name + "\" as style reference node.");
+      }
+    }
+  })();
+});
+function isEditableTarget(el) {
+  return !!el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable);
+}
+window.addEventListener("keydown", (event) => {
+  if (!$("scratchpad").hidden || document.querySelector("dialog[open]") || isEditableTarget(document.activeElement)) return;
+  if (event.code === "Space" || event.key === " ") {
+    event.preventDefault();
+    if (!spaceDown) {
+      spaceDown = true;
+      viewport.classList.add("space-pan");
+    }
+    return;
+  }
+  if ((event.key === "Delete" || event.key === "Backspace") && selectedCardId && !(typeof selectedWire !== "undefined" && selectedWire)) {
+    if (project?.canvas?.recipes?.some(r => r.id === selectedCardId) && typeof removeRecipe === "function") {
+      event.preventDefault();
+      guarded(() => removeRecipe(selectedCardId))();
+    }
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "d" && selectedCardId) {
+    const item = project?.canvas?.recipes?.find(r => r.id === selectedCardId);
+    if (item && typeof duplicateRecipe === "function") {
+      event.preventDefault();
+      guarded(() => duplicateRecipe(item))();
+    }
+  }
+});
+window.addEventListener("keyup", (event) => {
+  if (event.code === "Space" || event.key === " ") {
+    spaceDown = false;
+    viewport.classList.remove("space-pan");
+  }
+});
+window.addEventListener("blur", () => {
+  spaceDown = false;
+  viewport.classList.remove("space-pan");
+});
 viewport.onpointermove = (event) => {
+  if (typeof wireDrag !== "undefined" && wireDrag && typeof updateWireDrag === "function") {
+    updateWireDrag(event);
+    return;
+  }
   if (panDrag) {
     view.x = panDrag.view.x + event.clientX - panDrag.x;
     view.y = panDrag.view.y + event.clientY - panDrag.y;
@@ -407,9 +1000,12 @@ viewport.onpointermove = (event) => {
   }
   if (cardDrag && project) {
     project.canvas.positions ||= {};
+    const dx = (event.clientX - cardDrag.x) / view.zoom;
+    const dy = (event.clientY - cardDrag.y) / view.zoom;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) cardDrag.moved = true;
     const position = {
-      x: Math.max(0, cardDrag.position.x + (event.clientX - cardDrag.x) / view.zoom),
-      y: Math.max(0, cardDrag.position.y + (event.clientY - cardDrag.y) / view.zoom),
+      x: Math.max(0, Math.round(cardDrag.position.x + dx)),
+      y: Math.max(0, Math.round(cardDrag.position.y + dy)),
     };
     const recipe = project.canvas.recipes?.find(item => item.id === cardDrag.key);
     if (recipe) recipe.position = position;
@@ -417,21 +1013,18 @@ viewport.onpointermove = (event) => {
     arrange();
   }
 };
-viewport.onpointerup = viewport.onpointercancel = () => {
+viewport.onpointerup = viewport.onpointercancel = (event) => {
+  if (typeof wireDrag !== "undefined" && wireDrag && typeof finishWireDrag === "function") {
+    finishWireDrag(event);
+    return;
+  }
+  if (cardDrag?.moved && cardDrag.snapshot && typeof pushUndoSnapshot === "function") {
+    pushUndoSnapshot(cardDrag.snapshot);
+  }
   if (panDrag || cardDrag) saveSoon();
   panDrag = null; cardDrag = null; viewport.classList.remove("panning");
 };
-$("fit").onclick = () => {
-  const cards = [...document.querySelectorAll(".node")];
-  const minX = Math.min(...cards.map((card) => card.offsetLeft));
-  const minY = Math.min(...cards.map((card) => card.offsetTop));
-  const maxX = Math.max(...cards.map((card) => card.offsetLeft + card.offsetWidth));
-  const maxY = Math.max(...cards.map((card) => card.offsetTop + card.offsetHeight));
-  const zoom = Math.min((viewport.clientWidth - 48) / (maxX - minX), (viewport.clientHeight - 48) / (maxY - minY), 1);
-  view = { x: (viewport.clientWidth - (maxX - minX) * zoom) / 2 - minX * zoom,
-    y: (viewport.clientHeight - (maxY - minY) * zoom) / 2 - minY * zoom, zoom };
-  arrange(); saveSoon();
-};
+$("fit").onclick = () => { fitCanvas({ readableClamp: false }); saveSoon(); };
 $("zoom-in").onclick = () => zoomAt(view.zoom * 1.2);
 $("zoom-out").onclick = () => zoomAt(view.zoom / 1.2);
 window.addEventListener("resize", arrange);
@@ -515,7 +1108,7 @@ $("mask-dialog").addEventListener("cancel", (event) => {
   event.preventDefault();
   guarded(async () => { await saveMask(); $("mask-dialog").close(); render(); })();
 });
-$("history-open").onclick = () => $("history-dialog").showModal();
+$("history-open").onclick = () => { closeMoreMenu(); $("history-dialog").showModal(); };
 $("history-close").onclick = () => $("history-dialog").close();
 $("recipes-open").onclick = () => openRecipeLibrary();
 $("selected-send").onclick = () => openRecipeLibrary(
@@ -535,6 +1128,7 @@ $("retry-save").onclick = guarded(async () => {
 $("jump-to").onchange = () => { if ($("jump-to").value) focusRecipe($("jump-to").value); };
 $("recipe-search").oninput = renderRecipeLibrary;
 $("recipe-group").onchange = renderRecipeLibrary;
+if ($("recipes-show-advanced")) $("recipes-show-advanced").onchange = renderRecipeLibrary;
 $("slider").oninput = comparison;
 $("export-stage").onchange = () => { project.canvas.export_stage = $("export-stage").value; saveSoon(); };
 $("use-source").onclick = guarded(() => pick(null));
@@ -576,6 +1170,18 @@ $("sample").onclick = guarded(async () => {
   const next = await api("sample", {});
   await listProjects(); await openProject(next);
 });
+if ($("pavilion-sample")) {
+  $("pavilion-sample").onclick = guarded(async () => {
+    if (typeof loadPavilionSketchOnCanvas === "function") {
+      await loadPavilionSketchOnCanvas();
+      return;
+    }
+    await saveCanvas();
+    const next = await api("pavilion-sketch", {});
+    await listProjects();
+    await openProject(next);
+  });
+}
 
 function coreModelFor(operation) {
   const modelOperation = operation === "remove" ? "edit" : operation;
@@ -587,70 +1193,180 @@ function selectedModelAvailable(select) {
   return !!select.value && !select.selectedOptions[0]?.disabled;
 }
 
+function modelDisplayName(operation, endpoint) {
+  if (!endpoint) return "Choose model";
+  const opMatch = (modelChoices[operation] || []).find(item => item.id === endpoint);
+  if (opMatch?.label) return opMatch.label;
+  const catalogMatch = catalogModels.find(item => item.id === endpoint);
+  if (catalogMatch?.label) return catalogMatch.label;
+  for (const list of Object.values(modelChoices)) {
+    const found = (list || []).find(item => item.id === endpoint);
+    if (found?.label) return found.label;
+  }
+  return endpoint;
+}
+
+function modelPickTag(operation, model) {
+  if (model.tag) return model.tag;
+  const text = (model.id + " " + model.label).toLowerCase();
+  if (operation === "video" || /seedance|kling|veo|wan|runway|luma|video/.test(text)) return "Video";
+  if (operation === "mesh" || /trellis|rodin|tripo|meshy|3d/.test(text)) return "3D";
+  if (/schnell|flash|turbo|fast|lite/.test(text)) return "Fast";
+  if (operation === "sketch_render" || /sketch|canny|control/.test(text)) return "Sketch";
+  if (operation === "upscale" || /topaz|upscale|clarity|esrgan/.test(text)) return "Upscale";
+  if (["segment", "background"].includes(operation) || /sam|birefnet|rmbg/.test(text)) return "Mask";
+  if (/gemini/.test(text)) return "Gemini";
+  if (/pro|ultra|max|flux-3\.1|flux-2-pro|nano-banana-3|seedream\/v5/.test(text)) return "Flagship";
+  return "Top Pick";
+}
+
 function fillModelSelect(select, operation, endpoint, label) {
   const entries = modelChoices[operation] || [];
   select.replaceChildren(...entries.map(item => new Option(item.label, item.id)));
   if (endpoint && !entries.some(item => item.id === endpoint)) {
-    const unavailable = new Option((label || endpoint) + " (unavailable)", endpoint);
-    unavailable.disabled = true;
-    select.add(unavailable);
+    const customName = catalogModels.find(m => m.id === endpoint)?.label || label || endpoint;
+    const cat = operationCategories[operation];
+    const inCatalog = catalogModels.some(m => m.id === endpoint && (!cat || m.category === cat));
+    if (inCatalog || !catalogModels.length) {
+      select.add(new Option(customName, endpoint));
+    } else {
+      const unavailable = new Option(customName + " (unavailable)", endpoint);
+      unavailable.disabled = true;
+      select.add(unavailable);
+    }
   }
   if (!entries.length && !endpoint) select.add(new Option("No compatible model available", ""));
   if (endpoint) select.value = endpoint;
 }
 
-const modelCategories = {
-  text_image: "text-to-image", text_image_four: "text-to-image",
-  video: "image-to-video", mesh: "image-to-3d",
-};
-
 function renderModelCatalog() {
   const category = $("model-category").value;
   const query = $("model-search").value.trim().toLowerCase();
-  const compatible = new Set((modelChoices[modelCatalogContext?.operation] || []).map(model => model.id));
-  const filtered = catalogModels.filter(model => (!category || model.category === category) &&
-    (!$("model-compatible").checked || compatible.has(model.id)) &&
-    (model.label + " " + model.id).toLowerCase().includes(query));
-  $("model-count").textContent = filtered.length === 1 ? "1 model" : filtered.length + " models";
+  const curatedList = modelCatalogContext ? (modelChoices[modelCatalogContext.operation] || []) : [];
+  const curatedMap = new Map(curatedList.map((m, idx) => [m.id, idx]));
+  const compatibleCategory = modelCatalogContext ? operationCategories[modelCatalogContext.operation] : null;
+
+  const topPicksHost = $("model-top-picks");
+  const showTopPicks = !!(topPicksHost && modelCatalogContext && !query && $("model-compatible").checked && curatedList.length);
+  if (topPicksHost) {
+    topPicksHost.hidden = !showTopPicks;
+    if (showTopPicks) {
+      const currentValue = modelCatalogContext.select?.value || "";
+      topPicksHost.replaceChildren(...curatedList.map(model => {
+        const card = element("button", undefined, "top-pick-card" + (model.id === currentValue ? " active" : ""));
+        card.type = "button";
+        card.disabled = !!project?.job;
+        const head = element("div", undefined, "top-pick-head");
+        head.append(element("strong", model.label));
+        if (model.id === currentValue && typeof uiIcon === "function") {
+          head.append(uiIcon("check", 14));
+        }
+        const meta = element("div", undefined, "top-pick-meta");
+        meta.append(
+          element("span", modelPickTag(modelCatalogContext.operation, model), "top-pick-tag"),
+          element("span", model.id, "top-pick-id"),
+        );
+        card.append(head, meta);
+        card.onclick = () => {
+          const select = modelCatalogContext.select;
+          if (![...select.options].some(o => o.value === model.id)) {
+            select.add(new Option(model.label, model.id));
+          }
+          select.value = model.id;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+          $("model-catalog-dialog").close();
+          saveSoon();
+        };
+        return card;
+      }));
+    } else {
+      topPicksHost.replaceChildren();
+    }
+  }
+
+  const filtered = catalogModels.filter((model) => {
+    if (category && model.category !== category) return false;
+    if ($("model-compatible").checked && modelCatalogContext) {
+      const ok = curatedMap.has(model.id) || (compatibleCategory && model.category === compatibleCategory);
+      if (!ok) return false;
+    }
+    return (model.label + " " + model.id).toLowerCase().includes(query);
+  });
+  if (modelCatalogContext) {
+    filtered.sort((a, b) => {
+      const ai = curatedMap.has(a.id) ? curatedMap.get(a.id) : 9999;
+      const bi = curatedMap.has(b.id) ? curatedMap.get(b.id) : 9999;
+      if (ai !== bi) return ai - bi;
+      return a.label.localeCompare(b.label);
+    });
+  }
+  const countText = filtered.length === 1 ? "1 model" : filtered.length + " models";
+  $("model-count").textContent = showTopPicks ? "All compatible models · " + countText : countText;
   $("model-more").hidden = filtered.length <= modelCatalogLimit;
   $("model-results").replaceChildren(...filtered.slice(0, modelCatalogLimit).map(model => {
     const row = element("li");
     const info = element("div");
-    info.append(element("strong", model.label), element("p", model.id));
-    const link = element("a", "Fal details");
+    info.append(element("strong", model.label), element("p", model.id + " · " + model.category));
+    const isCurated = curatedMap.has(model.id);
+    const badge = element("span", isCurated ? "★ Top Pick" : (compatibleCategory && model.category === compatibleCategory ? "Auto-mapped" : model.category), "model-badge" + (isCurated ? " verified" : ""));
+    const link = element("a", "Docs");
     link.href = "https://fal.ai/models/" + model.id.split("/").map(encodeURIComponent).join("/");
     link.target = "_blank"; link.rel = "noopener noreferrer";
-    row.append(info, link);
-    if (modelCatalogContext) {
-      if (compatible.has(model.id)) {
-        const use = element("button", "Use model");
-        use.setAttribute("aria-label", "Use " + model.label);
-        use.disabled = !!project?.job;
-        use.onclick = () => {
-          const select = modelCatalogContext.select;
-          select.value = model.id;
-          select.dispatchEvent(new Event("change", { bubbles: true }));
-          $("model-catalog-dialog").close();
+    row.append(info, badge, link);
+
+    const canUseInNode = modelCatalogContext && (isCurated || (compatibleCategory && model.category === compatibleCategory));
+    if (canUseInNode) {
+      const use = element("button", "Use model", isCurated ? "primary-btn" : "");
+      use.setAttribute("aria-label", "Use " + model.label);
+      use.disabled = !!project?.job;
+      use.onclick = () => {
+        const select = modelCatalogContext.select;
+        if (![...select.options].some(o => o.value === model.id)) {
+          select.add(new Option(model.label, model.id));
+        }
+        select.value = model.id;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        $("model-catalog-dialog").close();
+      };
+      row.append(use);
+    } else if (!modelCatalogContext && project && ["text-to-image", "image-to-image", "image-to-video", "image-to-3d"].includes(model.category)) {
+      const addBtn = element("button", "Add card");
+      addBtn.disabled = !!project?.job;
+      addBtn.onclick = guarded(async () => {
+        const recipeMap = {
+          "text-to-image": "text-image",
+          "image-to-image": "sketch-render",
+          "image-to-video": "video",
+          "image-to-3d": "mesh",
         };
-        row.append(use);
-      } else {
-        row.append(element("span", "Catalog only", "recipe-meta"));
-      }
+        const def = recipeDefinitions.find(r => r.id === recipeMap[model.category]);
+        if (!def) return;
+        $("model-catalog-dialog").close();
+        const created = await addRecipe(def);
+        if (created) {
+          created.endpoint = model.id;
+          render();
+          await saveCanvas();
+        }
+      });
+      row.append(addBtn);
     }
     return row;
   }));
 }
 
 async function openModelCatalog(operation, select) {
+  closeMoreMenu();
   const dialog = $("model-catalog-dialog");
   catalogModels = await api("models");
   if (dialog.open) return;
   modelCatalogContext = operation ? { operation, select } : null;
+  $("model-catalog-title").textContent = operation ? "Choose model (" + operation.replaceAll("_", " ") + ")" : "Fal Model Catalog";
   $("model-search").value = "";
   const categories = [...new Set(catalogModels.map(model => model.category))].sort();
   const chooser = $("model-category");
   chooser.replaceChildren(new Option("All categories", ""), ...categories.map(id => new Option(id, id)));
-  chooser.value = operation ? modelCategories[operation] || "image-to-image" : "";
+  chooser.value = operation ? (operationCategories[operation] || "") : "";
   $("model-compatible-label").hidden = !operation;
   $("model-compatible").checked = !!operation;
   modelCatalogLimit = 50;
@@ -659,7 +1375,9 @@ async function openModelCatalog(operation, select) {
 }
 
 function modelBrowseButton(operation, select) {
-  const button = element("button", "Browse models", "browse-models");
+  const button = element("button", "All", "browse-models");
+  button.type = "button";
+  button.title = "Browse all Fal models for this node";
   button.onclick = guarded(() => openModelCatalog(operation, select));
   return button;
 }
@@ -671,29 +1389,651 @@ for (const id of ["model-search", "model-category", "model-compatible"]) {
   $(id).addEventListener("input", () => { modelCatalogLimit = 50; renderModelCatalog(); });
 }
 for (const [id, operation] of Object.entries(coreModelOperations)) {
-  $(id).closest("label").after(modelBrowseButton(operation, $(id)));
+  $(id).closest("label, .model-row").append(modelBrowseButton(operation, $(id)));
 }
 
 async function catalog() {
   const cat = await api("catalog");
-  $("catalog").textContent = cat.count + " active model listings · " + cat.generated.slice(0, 10) +
-    (cat.status.error ? " · " + cat.status.error : "") + (cat.status.refreshing ? " · Refreshing…" : "");
   modelChoices = cat.recipe_models;
+  operationCategories = { ...DEFAULT_OPERATION_CATEGORIES, ...(cat.operation_categories || {}) };
+  if ($("catalog-meta")) {
+    $("catalog-meta").textContent = cat.count + " active Fal models · updated " + cat.generated.slice(0, 10) +
+      (cat.status.refreshing ? " · refreshing…" : "");
+  }
   for (const [id, operation] of Object.entries(coreModelOperations)) fillModelSelect($(id), operation, $(id).value);
   for (const parts of recipeNodes.values()) updateRecipeModel(parts);
   if ($("model-catalog-dialog").open) renderModelCatalog();
   controls();
 }
-$("refresh").onclick = guarded(async () => { await api("refresh", {}); setTimeout(() => catalog().catch(fail), 3000); });
-$("expand").onclick = () => parent.postMessage({ type: "edit-studio-expand" }, location.origin);
+
+function closeMoreMenu() {
+  if ($("more-menu")) $("more-menu").hidden = true;
+  if ($("more-menu-btn")) $("more-menu-btn").setAttribute("aria-expanded", "false");
+}
+
+if ($("more-menu-btn")) {
+  $("more-menu-btn").onclick = (event) => {
+    event.stopPropagation();
+    const next = !$("more-menu").hidden;
+    $("more-menu").hidden = next;
+    $("more-menu-btn").setAttribute("aria-expanded", String(!next));
+  };
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".menu-wrap")) closeMoreMenu();
+  });
+}
+
+if ($("catalog-refresh")) {
+  $("catalog-refresh").onclick = guarded(async () => {
+    await api("refresh", {});
+    showStatus("Refreshing Fal catalog in background…");
+    setTimeout(() => catalog().catch(fail), 3000);
+  });
+}
+if ($("inspector-close")) {
+  $("inspector-close").onclick = () => {
+    inspectedRecipeId = null;
+    $("inspector").hidden = true;
+    document.querySelectorAll(".node.inspected").forEach(n => n.classList.remove("inspected"));
+  };
+}
+if ($("session-spend-pill")) {
+  $("session-spend-pill").onclick = () => {
+    if (window.confirm("Reset session spend tracker?")) window.resetSessionSpend?.();
+  };
+}
+if ($("save-as-template")) {
+  $("save-as-template").onclick = () => {
+    closeMoreMenu();
+    window.saveCurrentCanvasAsTemplate?.();
+  };
+}
+if ($("project-rename")) {
+  $("project-rename").onclick = guarded(async () => {
+    closeMoreMenu();
+    if (!project || project.job) return;
+    const nextName = window.prompt("Rename project", project.name);
+    if (nextName === null) return;
+    const trimmed = nextName.trim();
+    if (!trimmed || trimmed === project.name) return;
+    const updated = await api("rename", { id: project.id, name: trimmed });
+    project.name = updated.name || trimmed;
+    $("project-name").textContent = project.name;
+    await listProjects();
+    showStatus("Project renamed to \"" + project.name + "\".");
+  });
+}
+
+let headerRenameCanceled = false;
+let headerRenameCommitting = false;
+
+function beginHeaderRename() {
+  if (!project || project.job || opening) return;
+  const titleBtn = $("header-project-title");
+  const input = $("header-project-input");
+  if (!titleBtn || !input) return;
+  headerRenameCanceled = false;
+  headerRenameCommitting = false;
+  input.value = project.name || "";
+  titleBtn.hidden = true;
+  input.hidden = false;
+  input.focus();
+  input.select();
+}
+
+function endHeaderRenameUi() {
+  const titleBtn = $("header-project-title");
+  const input = $("header-project-input");
+  if (input) input.hidden = true;
+  if (titleBtn) {
+    if (project) titleBtn.textContent = project.name;
+    titleBtn.hidden = false;
+  }
+}
+
+async function commitHeaderRename() {
+  const input = $("header-project-input");
+  if (!input || input.hidden || headerRenameCommitting) return;
+  if (headerRenameCanceled) {
+    headerRenameCanceled = false;
+    endHeaderRenameUi();
+    return;
+  }
+  headerRenameCommitting = true;
+  const trimmed = input.value.trim();
+  const activeProject = project;
+  endHeaderRenameUi();
+  try {
+    if (!activeProject || !trimmed || trimmed === activeProject.name) return;
+    const updated = await api("rename", { id: activeProject.id, name: trimmed });
+    const resolvedName = updated.name || trimmed;
+    if (project && project.id === activeProject.id) {
+      project.name = resolvedName;
+      if ($("project-name")) $("project-name").textContent = project.name;
+      updateHeaderProjectBar();
+    }
+    await listProjects();
+    showStatus("Project renamed to \"" + resolvedName + "\".");
+  } finally {
+    headerRenameCommitting = false;
+  }
+}
+
+if ($("header-project-title")) {
+  $("header-project-title").onclick = beginHeaderRename;
+}
+if ($("header-project-input")) {
+  $("header-project-input").onkeydown = (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      guarded(commitHeaderRename)();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      headerRenameCanceled = true;
+      endHeaderRenameUi();
+      $("header-project-title")?.focus();
+    }
+  };
+  $("header-project-input").onblur = () => {
+    if (headerRenameCanceled) {
+      headerRenameCanceled = false;
+      endHeaderRenameUi();
+      return;
+    }
+    guarded(commitHeaderRename)();
+  };
+}
+
+async function promoteProjectToSaved(targetProject) {
+  if (!targetProject || targetProject.job) return;
+  let updated;
+  try {
+    updated = await api("save-project", { id: targetProject.id, name: targetProject.name });
+  } catch (error) {
+    if (String(error?.message || "").includes("Unknown action")) {
+      targetProject.draft = false;
+      if (project && project.id === targetProject.id) {
+        project.draft = false;
+        updateHeaderProjectBar();
+      }
+      await listProjects();
+      showStatus("Saved to Projects.");
+      return;
+    }
+    throw error;
+  }
+  if (project && project.id === targetProject.id) {
+    if (updated && updated.id) {
+      if (!updated.canvas && project.canvas) updated.canvas = project.canvas;
+      project = updated;
+    } else {
+      project.draft = false;
+    }
+    updateHeaderProjectBar();
+  }
+  await listProjects();
+  showStatus("Saved to Projects.");
+}
+
+if ($("header-save-project")) {
+  $("header-save-project").onclick = guarded(async () => {
+    await promoteProjectToSaved(project);
+  });
+}
+
+function renderProjectHub() {
+  const grid = $("projects-grid");
+  const empty = $("projects-empty");
+  if (!grid || !empty) return;
+
+  if (!["saved", "drafts", "trash"].includes(activeHubTab)) activeHubTab = "saved";
+  document.querySelectorAll("[data-hub-tab]").forEach((tabBtn) => {
+    tabBtn.setAttribute("aria-selected", String(tabBtn.dataset.hubTab === activeHubTab));
+  });
+
+  const savedItems = allProjectsCache.filter((item) => !item.draft);
+  const draftItems = allProjectsCache.filter((item) => !!item.draft);
+  const trashItems = trashedProjectsCache;
+
+  if ($("hub-count-saved")) $("hub-count-saved").textContent = String(savedItems.length);
+  if ($("hub-count-drafts")) $("hub-count-drafts").textContent = String(draftItems.length);
+  if ($("hub-count-trash")) $("hub-count-trash").textContent = String(trashItems.length);
+
+  if ($("hub-clear-drafts")) {
+    $("hub-clear-drafts").hidden = !(activeHubTab === "drafts" && draftItems.length > 0);
+  }
+  if ($("hub-empty-trash")) {
+    $("hub-empty-trash").hidden = !(activeHubTab === "trash" && trashItems.length > 0);
+  }
+
+  const query = ($("hub-search")?.value || "").trim().toLowerCase();
+  const sourceList = activeHubTab === "saved" ? savedItems : activeHubTab === "drafts" ? draftItems : trashItems;
+  const filtered = query
+    ? sourceList.filter((item) => (item.name || "").toLowerCase().includes(query) || (item.id || "").toLowerCase().includes(query))
+    : sourceList;
+
+  grid.replaceChildren();
+  empty.hidden = filtered.length > 0;
+  if (!filtered.length) {
+    empty.textContent = query
+      ? "No projects match \"" + query + "\"."
+      : activeHubTab === "saved"
+        ? "No saved projects yet. Draw a sketch or save a draft to keep it here."
+        : activeHubTab === "drafts"
+          ? "No drafts right now. Starter templates and Sketch to Render runs appear here."
+          : "Trash is empty.";
+    return;
+  }
+
+  for (const item of filtered) {
+    const isCurrent = !!(project && project.id === item.id && activeHubTab !== "trash");
+    const card = element("article", undefined, "project-card" + (isCurrent ? " active" : ""));
+
+    const thumb = document.createElement("img");
+    thumb.className = "project-thumb";
+    thumb.src = projectThumbUrl(item);
+    thumb.alt = item.name || "Project";
+    thumb.loading = "lazy";
+    thumb.onerror = () => { thumb.style.visibility = "hidden"; };
+
+    const body = element("div", undefined, "project-card-body");
+    const title = element("div", item.name || "Untitled", "project-card-title");
+    const stages = Number(item.stage_count ?? item.stages?.length ?? 0);
+    const cards = Number(item.card_count ?? item.canvas?.recipes?.length ?? 0);
+    const rel = formatRelativeTime(item.updated_at || item.created_at || item.trashed_at);
+    const metaText = [
+      stages + (stages === 1 ? " render" : " renders"),
+      cards + (cards === 1 ? " card" : " cards"),
+      rel,
+    ].filter(Boolean).join(" · ");
+    const meta = element("div", metaText, "project-card-meta");
+
+    const actions = element("div", undefined, "project-card-actions");
+
+    if (activeHubTab === "saved") {
+      const dupBtn = element("button", "Duplicate");
+      dupBtn.type = "button";
+      dupBtn.onclick = guarded(async (event) => {
+        event.stopPropagation();
+        await api("duplicate", { id: item.id });
+        await openProjectHub("saved");
+      });
+
+      const shareBtn = element("button", "Share");
+      shareBtn.type = "button";
+      shareBtn.onclick = guarded(async (event) => {
+        event.stopPropagation();
+        if (project && project.id === item.id) {
+          await saveMask();
+          await saveCanvas();
+        }
+        const download = document.createElement("a");
+        download.href = "bundle/export?id=" + encodeURIComponent(item.id);
+        download.target = "_blank";
+        download.rel = "noopener";
+        download.download = "";
+        download.click();
+      });
+
+      const trashBtn = element("button", "Trash");
+      trashBtn.type = "button";
+      trashBtn.onclick = guarded(async (event) => {
+        event.stopPropagation();
+        await api("trash", { id: item.id });
+        if (project && project.id === item.id) {
+          project = null;
+          showScratchpad(true);
+        }
+        await openProjectHub(activeHubTab);
+      });
+
+      actions.append(dupBtn, shareBtn, trashBtn);
+    } else if (activeHubTab === "drafts") {
+      const saveBtn = element("button", "Save", "primary-btn");
+      saveBtn.type = "button";
+      saveBtn.onclick = guarded(async (event) => {
+        event.stopPropagation();
+        await promoteProjectToSaved(item);
+        await openProjectHub(activeHubTab);
+      });
+
+      const delBtn = element("button", "Delete");
+      delBtn.type = "button";
+      delBtn.onclick = guarded(async (event) => {
+        event.stopPropagation();
+        await api("trash", { id: item.id });
+        if (project && project.id === item.id) {
+          project = null;
+          showScratchpad(true);
+        }
+        await openProjectHub(activeHubTab);
+      });
+
+      actions.append(saveBtn, delBtn);
+    } else {
+      const restoreBtn = element("button", "Restore", "primary-btn");
+      restoreBtn.type = "button";
+      restoreBtn.onclick = guarded(async (event) => {
+        event.stopPropagation();
+        await api("restore", { id: item.id });
+        await openProjectHub(activeHubTab);
+      });
+
+      const purgeBtn = element("button", "Delete forever");
+      purgeBtn.type = "button";
+      purgeBtn.onclick = guarded(async (event) => {
+        event.stopPropagation();
+        if (!window.confirm("Permanently delete \"" + (item.name || "this project") + "\"? This cannot be undone.")) return;
+        await api("purge", { id: item.id });
+        await openProjectHub(activeHubTab);
+      });
+
+      actions.append(restoreBtn, purgeBtn);
+    }
+
+    body.append(title, meta, actions);
+    card.append(thumb, body);
+
+    if (activeHubTab !== "trash") {
+      card.tabIndex = 0;
+      card.onclick = guarded(async (event) => {
+        if (event.target.closest(".project-card-actions")) return;
+        if (opening || project?.job) return;
+        opening = true;
+        controls();
+        try {
+          await saveMask();
+          await saveCanvas();
+          const loaded = await api("project?id=" + encodeURIComponent(item.id));
+          $("projects-dialog").close();
+          await openProject(loaded);
+        } finally {
+          opening = false;
+          controls();
+        }
+      });
+      card.onkeydown = (event) => {
+        if (event.target === card && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          card.click();
+        }
+      };
+    }
+
+    grid.append(card);
+  }
+}
+
+window.openProjectHub = async (tab = "saved") => {
+  const [projectsList, trashList] = await Promise.all([
+    api("projects"),
+    api("trash").catch(() => []),
+  ]);
+  syncProjectsSelectAndBadge(Array.isArray(projectsList) ? projectsList : []);
+  trashedProjectsCache = Array.isArray(trashList) ? trashList : [];
+  activeHubTab = ["saved", "drafts", "trash"].includes(tab) ? tab : "saved";
+  renderProjectHub();
+  if ($("projects-dialog") && !$("projects-dialog").open) {
+    $("projects-dialog").showModal();
+  }
+};
+
+if ($("projects-open")) {
+  $("projects-open").onclick = guarded(async () => {
+    if (typeof closeMoreMenu === "function") closeMoreMenu();
+    await openProjectHub(project?.draft ? "drafts" : "saved");
+  });
+}
+if ($("projects-close")) {
+  $("projects-close").onclick = () => $("projects-dialog").close();
+}
+if ($("hub-new-sketch")) {
+  $("hub-new-sketch").onclick = guarded(async () => {
+    $("projects-dialog").close();
+    if ($("scratchpad").hidden) {
+      await saveMask();
+      await saveCanvas();
+      showScratchpad(true);
+    }
+  });
+}
+if ($("hub-import")) {
+  $("hub-import").onclick = () => {
+    $("projects-dialog").close();
+    $("bundle-file").click();
+  };
+}
+if ($("hub-search")) {
+  $("hub-search").oninput = renderProjectHub;
+}
+document.querySelectorAll("[data-hub-tab]").forEach((tabBtn) => {
+  tabBtn.onclick = () => {
+    activeHubTab = tabBtn.dataset.hubTab || "saved";
+    renderProjectHub();
+  };
+});
+if ($("hub-clear-drafts")) {
+  $("hub-clear-drafts").onclick = guarded(async () => {
+    await api("clear-drafts", { keep_id: null });
+    if (project?.draft) {
+      project = null;
+      showScratchpad(true);
+    }
+    await openProjectHub("drafts");
+  });
+}
+if ($("hub-empty-trash")) {
+  $("hub-empty-trash").onclick = guarded(async () => {
+    if (!window.confirm("Permanently delete all items in Trash? This cannot be undone.")) return;
+    await api("empty-trash", {});
+    await openProjectHub("trash");
+  });
+}
+function normalizeLightboxStage(ref) {
+  if (!ref || !project) return null;
+  if (typeof ref === "string") {
+    if (ref === "source") {
+      return { id: "source", file: "source.png", width: project.width, height: project.height, operation: "source" };
+    }
+    return project.stages.find(s => s.id === ref) || null;
+  }
+  if (!ref.file && ref.id === "source") {
+    return { id: "source", file: "source.png", width: project.width, height: project.height, operation: "source" };
+  }
+  return ref.file ? ref : null;
+}
+function updateLightboxComparison() {
+  if (!$("lightbox-after") || !$("lightbox-slider")) return;
+  $("lightbox-after").style.clipPath = "inset(0 " + (100 - Number($("lightbox-slider").value)) + "% 0 0)";
+}
+function renderLightboxView() {
+  if (!lightboxState?.stage) return;
+  const afterStage = lightboxState.stage;
+  const before = lightboxState.beforeStage;
+  const canCompare = !!(before && before.file && before.file !== afterStage.file);
+
+  const dims = afterStage.width && afterStage.height ? afterStage.width + " × " + afterStage.height : "";
+  $("lightbox-meta").textContent = [dims, afterStage.endpoint || "", canCompare ? "Before / After" : ""].filter(Boolean).join(" · ");
+
+  $("lightbox-compare").hidden = !canCompare;
+  $("lightbox-slider-wrap").hidden = !canCompare;
+  $("lightbox-img").hidden = canCompare;
+  if (canCompare) {
+    $("lightbox-before").src = media(before.file);
+    $("lightbox-after").src = media(afterStage.file);
+    $("lightbox-slider").value = "50";
+    updateLightboxComparison();
+  } else {
+    $("lightbox-img").src = media(afterStage.file);
+  }
+}
+function openLightbox(stage, beforeStage = null) {
+  const afterStage = normalizeLightboxStage(stage);
+  if (!afterStage || !$("lightbox-dialog")) return;
+  const before = normalizeLightboxStage(beforeStage);
+  const canCompare = !!(before && before.file && before.file !== afterStage.file);
+  lightboxState = { stage: afterStage, beforeStage: canCompare ? before : null };
+
+  $("lightbox-title").textContent = afterStage.id === "source" ? "Original source" : stageLabel(afterStage);
+  renderLightboxView();
+
+  const compareSelect = $("lightbox-compare-select");
+  const comparePicker = $("lightbox-compare-picker");
+  if (compareSelect && comparePicker) {
+    compareSelect.replaceChildren();
+    compareSelect.add(new Option("Single image view", ""));
+    if (afterStage.id !== "source") {
+      compareSelect.add(new Option("Original source", "source"));
+    }
+    for (const s of project?.stages || []) {
+      if (s.id === afterStage.id || s.operation === "segment" || (s.media_type || "image") !== "image" || !s.file) continue;
+      const ep = s.endpoint
+        ? " · " + (typeof modelDisplayName === "function" ? modelDisplayName(s.operation, s.endpoint) : s.endpoint)
+        : "";
+      compareSelect.add(new Option(stageLabel(s) + ep, s.id));
+    }
+    const targetValue = canCompare && [...compareSelect.options].some(o => o.value === before.id) ? before.id : "";
+    compareSelect.value = targetValue;
+    comparePicker.hidden = compareSelect.options.length < 2;
+    compareSelect.onchange = () => {
+      const nextId = compareSelect.value;
+      const nextBefore = nextId ? normalizeLightboxStage(nextId) : null;
+      lightboxState.beforeStage = (nextBefore && nextBefore.file && nextBefore.file !== afterStage.file) ? nextBefore : null;
+      renderLightboxView();
+    };
+  }
+
+  $("lightbox-download").href = media(afterStage.file);
+  $("lightbox-download").download = afterStage.file || "image.png";
+  const canSend = (afterStage.media_type || "image") === "image" && afterStage.operation !== "segment";
+  $("lightbox-send").hidden = !canSend;
+  $("lightbox-comfy").hidden = !afterStage.id || afterStage.id === "source";
+  $("lightbox-dialog").showModal();
+}
+if ($("lightbox-slider")) $("lightbox-slider").oninput = updateLightboxComparison;
+if ($("lightbox-close")) $("lightbox-close").onclick = () => $("lightbox-dialog").close();
+if ($("lightbox-send")) {
+  $("lightbox-send").onclick = () => {
+    const st = lightboxState?.stage;
+    $("lightbox-dialog").close();
+    if (st) openRecipeLibrary(st);
+  };
+}
+if ($("lightbox-comfy")) {
+  $("lightbox-comfy").onclick = guarded(async () => {
+    const st = lightboxState?.stage;
+    if (!st || !st.id || st.id === "source") return;
+    await openInComfy({
+      stage_id: st.id,
+      operation: st.operation,
+      endpoint: st.endpoint,
+      prompt: st.prompt,
+      recipe_id: st.recipe_id,
+      provider: st.provider,
+      system_role: st.system_role,
+    });
+    if (window.parent !== window) $("lightbox-dialog").close();
+  });
+}
+$("source-preview").onclick = () => { if (project) openLightbox("source"); };
+$("preview-a").onclick = () => { const st = latest("render_a"); if (st) openLightbox(st, "source"); };
+$("preview-b").onclick = () => { const st = latest("render_b"); if (st) openLightbox(st, "source"); };
+$("selected-preview").onclick = () => { if (project) openLightbox(project.active_base || "source"); };
+$("edit-comparison").onclick = () => {
+  if (!project) return;
+  const edits = editsForBase();
+  const edited = edits.find((stage) => stage.id === currentEditId) || edits.at(-1);
+  if (edited) openLightbox(edited, project.active_base || "source");
+};
+$("export-preview").onclick = () => {
+  if (!project) return;
+  const output = project.stages.filter((stage) =>
+    ["export", "upscale"].includes(stage.operation) && (stage.base_stage || null) === project.active_base).at(-1);
+  if (output) openLightbox(output);
+};
+if ($("expand")) $("expand").onclick = () => { closeMoreMenu(); parent.postMessage({ type: "edit-studio-expand" }, location.origin); };
+$("source-fanout").onclick = () => {
+  if (typeof openFanoutDialog === "function") {
+    openFanoutDialog({
+      operation: "sketch_render",
+      prompt: $("prompt-a").value,
+      inputStage: "source",
+      sourceCardId: "source-card",
+      label: "Source image",
+    });
+  }
+};
+if ($("toolbar-fanout")) {
+  $("toolbar-fanout").onclick = () => {
+    if (typeof openFanoutDialog === "function") {
+      openFanoutDialog({
+        operation: "sketch_render",
+        prompt: $("prompt-a").value,
+        inputStage: project?.active_base || "source",
+        sourceCardId: "source-card",
+        label: project?.active_base ? "Selected stage" : "Source image",
+      });
+    }
+  };
+}
+if ($("toolbar-run-all")) {
+  $("toolbar-run-all").onclick = guarded(async () => {
+    if (!project || project.job || opening) return;
+    $("error").hidden = true;
+    await saveMask();
+    await saveCanvas();
+    if (typeof getRunnableBatchEntries !== "function" || typeof window.submitBatchRun !== "function") return;
+    const { entries, autoCompareRecipeId } = getRunnableBatchEntries();
+    if (!entries.length) return;
+    await window.submitBatchRun(entries, { autoCompareRecipeId });
+  });
+}
+document.querySelectorAll("[data-open-comfy]").forEach((button) => {
+  button.onclick = guarded(async () => {
+    if (!project) return;
+    const slot = button.dataset.openComfy;
+    if (slot === "a" || slot === "b") {
+      const st = latest("render_" + slot);
+      await openInComfy({
+        operation: "render_" + slot,
+        endpoint: $("model-" + slot).value,
+        prompt: $("prompt-" + slot).value,
+        seed: slot === "b" ? 422 : 421,
+        ...(st ? { stage_id: st.id } : {}),
+      });
+    } else if (slot === "edit") {
+      const st = editsForBase().at(-1);
+      await openInComfy({
+        operation: "edit",
+        endpoint: $("model").value,
+        prompt: $("prompt").value,
+        seed: 421,
+        input_stage: project.active_base || "source",
+        ...(st ? { stage_id: st.id } : {}),
+      });
+    } else if (slot === "export") {
+      const stageId = $("export-stage").value || "source";
+      await openInComfy({
+        operation: stageId !== "source" ? "upscale" : "export",
+        stage: stageId,
+        endpoint: $("model-upscale").value,
+      });
+    }
+  });
+});
 window.addEventListener("beforeunload", (event) => {
   if (dirty) { event.preventDefault(); event.returnValue = ""; }
 });
 (async () => {
   try {
+    hydrateStaticIcons();
+    if (typeof window.updateSessionSpendUI === "function") window.updateSessionSpendUI();
     await catalog();
+    catalogModels = await api("models").catch(() => []);
     await loadRecipes();
     await listProjects();
+    if (typeof loadTemplates === "function") await loadTemplates();
+    if (typeof loadProviderSettings === "function") await loadProviderSettings();
     render();
   } catch (error) { fail(error); }
 })();

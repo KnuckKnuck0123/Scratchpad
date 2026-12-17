@@ -1,0 +1,414 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "sketch-multimodel",
+      "title": "Sketch → Multi-Model Render",
+      "group": "Architecture",
+      "start_mode": "sketch",
+      "mode": "freeform",
+      "description": "Compare FLUX 3.1 Edit, Nano Banana 3, and Seedream 5.5 Edit side-by-side from one sketch.",
+      "cards": [
+        {
+          "recipe_id": "sketch-render",
+          "endpoint": "blackforestlabs/flux-3.1/edit-image",
+          "prompt": "Architectural daylight render with natural timber, board-formed concrete, and soft skylight.",
+          "link_from": "source",
+          "x": 400,
+          "y": 48
+        },
+        {
+          "recipe_id": "sketch-render",
+          "endpoint": "google/nano-banana-3/edit",
+          "prompt": "Architectural daylight render with natural timber, board-formed concrete, and soft skylight.",
+          "link_from": "source",
+          "x": 400,
+          "y": 540
+        },
+        {
+          "recipe_id": "sketch-render",
+          "endpoint": "bytedance/seedream/v5.5/edit",
+          "prompt": "Architectural daylight render with natural timber, board-formed concrete, and soft skylight.",
+          "link_from": "source",
+          "x": 400,
+          "y": 1032
+        },
+        {
+          "recipe_id": "compare",
+          "endpoint": null,
+          "prompt": "",
+          "link_from": [0, 1, 2],
+          "x": 780,
+          "y": 400
+        }
+      ]
+    },
+    {
+      "id": "generate-from-scratch",
+      "title": "Generate from Scratch",
+      "group": "Generate",
+      "start_mode": "text",
+      "mode": "freeform",
+      "description": "Compare FLUX 3.1, Nano Banana 3, and Seedream 5.5 from one prompt side-by-side.",
+      "cards": [
+        {
+          "recipe_id": "text-image",
+          "endpoint": "blackforestlabs/flux-3.1/text-to-image",
+          "prompt": "Contemporary timber and board-formed concrete pavilion in soft morning light, architectural photography.",
+          "link_from": null,
+          "x": 400,
+          "y": 48
+        },
+        {
+          "recipe_id": "text-image",
+          "endpoint": "google/nano-banana-3",
+          "prompt": "Contemporary timber and board-formed concrete pavilion in soft morning light, architectural photography.",
+          "link_from": null,
+          "x": 400,
+          "y": 540
+        },
+        {
+          "recipe_id": "text-image",
+          "endpoint": "bytedance/seedream/v5.5/text-to-image",
+          "prompt": "Contemporary timber and board-formed concrete pavilion in soft morning light, architectural photography.",
+          "link_from": null,
+          "x": 400,
+          "y": 1032
+        },
+        {
+          "recipe_id": "compare",
+          "endpoint": null,
+          "prompt": "",
+          "link_from": [0, 1, 2],
+          "x": 780,
+          "y": 400
+        }
+      ]
+    },
+    {
+      "id": "photo-image-edit",
+      "title": "Image Edit (Multi-Option)",
+      "group": "Edit",
+      "start_mode": "sketch",
+      "mode": "freeform",
+      "description": "Compare FLUX 3.1 Edit and Nano Banana 3 Edit side-by-side on any photo or render.",
+      "cards": [
+        {
+          "recipe_id": "image-edit",
+          "endpoint": "blackforestlabs/flux-3.1/edit-image",
+          "prompt": "Shift lighting to warm golden hour with glowing interior windows and crisp reflections. Preserve geometry and framing.",
+          "link_from": "source",
+          "x": 400,
+          "y": 48
+        },
+        {
+          "recipe_id": "image-edit",
+          "endpoint": "google/nano-banana-3/edit",
+          "prompt": "Shift lighting to warm golden hour with glowing interior windows and crisp reflections. Preserve geometry and framing.",
+          "link_from": "source",
+          "x": 400,
+          "y": 540
+        },
+        {
+          "recipe_id": "compare",
+          "endpoint": null,
+          "prompt": "",
+          "link_from": [0, 1],
+          "x": 780,
+          "y": 260
+        }
+      ]
+    },
+    {
+      "id": "day-dusk-night",
+      "title": "Day / Dusk / Night Study",
+      "group": "Architecture",
+      "start_mode": "sketch",
+      "mode": "freeform",
+      "description": "Study one scene across Overcast Daylight, Golden Hour, and Blue Hour Interior Glow, then compare.",
+      "cards": [
+        {
+          "recipe_id": "image-edit",
+          "endpoint": "blackforestlabs/flux-3.1/edit-image",
+          "prompt": "Overcast Daylight: soft diffused sky illumination, neutral ambient shadows, accurate natural material tones. Preserve geometry and framing.",
+          "link_from": "source",
+          "x": 400,
+          "y": 48
+        },
+        {
+          "recipe_id": "image-edit",
+          "endpoint": "blackforestlabs/flux-3.1/edit-image",
+          "prompt": "Golden Hour: low warm late-afternoon sunlight, long soft shadows, warm specular highlights on glazing. Preserve geometry and framing.",
+          "link_from": "source",
+          "x": 400,
+          "y": 540
+        },
+        {
+          "recipe_id": "image-edit",
+          "endpoint": "blackforestlabs/flux-3.1/edit-image",
+          "prompt": "Blue Hour Interior Glow: deep twilight sky, warm glowing interior lights visible through windows, balanced exterior ambient light. Preserve geometry and framing.",
+          "link_from": "source",
+          "x": 400,
+          "y": 1032
+        },
+        {
+          "recipe_id": "compare",
+          "endpoint": null,
+          "prompt": "",
+          "link_from": [0, 1, 2],
+          "x": 780,
+          "y": 400
+        }
+      ]
+    },
+    {
+      "id": "moodboard-style-transfer",
+      "title": "Moodboard Style Transfer",
+      "group": "Architecture",
+      "start_mode": "sketch",
+      "mode": "freeform",
+      "description": "Transfer materials, palette, and lighting from a style reference onto your subject, then upscale 2× with Topaz.",
+      "cards": [
+        {
+          "recipe_id": "reference",
+          "endpoint": "blackforestlabs/flux-3.1/edit-image",
+          "prompt": "Use the reference's materials and lighting. Preserve the source camera, massing, openings and subject proportions.",
+          "link_from": "source",
+          "x": 400,
+          "y": 100
+        },
+        {
+          "recipe_id": "upscale",
+          "endpoint": "topaz/upscale/image/precision",
+          "prompt": "",
+          "link_from": 0,
+          "x": 780,
+          "y": 100
+        }
+      ]
+    },
+    {
+      "id": "concept-to-3d-video",
+      "title": "Concept → Video & 3D",
+      "group": "Motion / 3D",
+      "start_mode": "text",
+      "mode": "freeform",
+      "description": "Generate a concept with FLUX 3.1, isolate the subject, and turn it into a 4s video and 3D GLB.",
+      "cards": [
+        {
+          "recipe_id": "text-image",
+          "endpoint": "blackforestlabs/flux-3.1/text-to-image",
+          "prompt": "Sculptural cantilevered concrete pavilion on a calm reflecting pool, soft daylight, architectural photography.",
+          "link_from": null,
+          "x": 400,
+          "y": 240
+        },
+        {
+          "recipe_id": "background",
+          "endpoint": "fal-ai/birefnet/v2",
+          "prompt": "",
+          "link_from": 0,
+          "x": 780,
+          "y": 490
+        },
+        {
+          "recipe_id": "video",
+          "endpoint": "bytedance/seedance-2.5/us/image-to-video",
+          "prompt": "Slow, steady camera orbit with gentle light shimmer on water. Preserve the structure and materials.",
+          "link_from": 0,
+          "x": 780,
+          "y": 48
+        },
+        {
+          "recipe_id": "mesh",
+          "endpoint": "fal-ai/trellis-2",
+          "prompt": "",
+          "link_from": 1,
+          "x": 1160,
+          "y": 490
+        }
+      ]
+    },
+    {
+      "id": "material-study",
+      "title": "Material & Facade Study",
+      "group": "Architecture",
+      "start_mode": "sketch",
+      "mode": "freeform",
+      "description": "Select a surface with SAM 3, swap materials with FLUX 3.1 Edit, and upscale 2× with Topaz.",
+      "cards": [
+        {
+          "recipe_id": "segment",
+          "endpoint": "fal-ai/sam-3/image",
+          "prompt": "exterior facade cladding",
+          "link_from": "source",
+          "x": 400,
+          "y": 100
+        },
+        {
+          "recipe_id": "material",
+          "endpoint": "blackforestlabs/flux-3.1/edit-image",
+          "prompt": "Change the selected surface to warm terracotta panels with crisp shadow reveals. Preserve glass and geometry.",
+          "link_from": 0,
+          "x": 780,
+          "y": 100
+        },
+        {
+          "recipe_id": "upscale",
+          "endpoint": "topaz/upscale/image/precision",
+          "prompt": "",
+          "link_from": 1,
+          "x": 1160,
+          "y": 100
+        }
+      ]
+    },
+    {
+      "id": "blank-freeform",
+      "title": "Blank Canvas",
+      "group": "General",
+      "start_mode": "text",
+      "mode": "freeform",
+      "description": "Clean canvas with just your Source node—drag wires or add any models you want.",
+      "cards": []
+    },
+    {
+      "id": "prompt-lab",
+      "title": "LLM Prompt Lab",
+      "group": "Ideation",
+      "start_mode": "text",
+      "mode": "freeform",
+      "advanced": true,
+      "description": "Draft lighting and material direction with the LLM Design Partner, generate 4 fast variations, and refine with Gemini.",
+      "cards": [
+        {
+          "recipe_id": "llm-partner",
+          "endpoint": "gemini-2.5-flash",
+          "prompt": "Write a concise architectural visualization prompt for a timber pavilion overlooking a calm lake at golden hour.",
+          "link_from": null,
+          "x": 400,
+          "y": 100
+        },
+        {
+          "recipe_id": "text-image-four",
+          "endpoint": "fal-ai/flux/schnell",
+          "prompt": "Timber pavilion overlooking a calm lake at golden hour, warm interior glow, editorial architectural photography.",
+          "link_from": 0,
+          "x": 780,
+          "y": 100
+        },
+        {
+          "recipe_id": "gemini-render",
+          "endpoint": "gemini-2.5-flash-image",
+          "prompt": "Refine reflections, timber grain, and warm evening atmosphere while keeping the pavilion composition.",
+          "link_from": 1,
+          "x": 1160,
+          "y": 100
+        }
+      ]
+    },
+    {
+      "id": "local-free-studio",
+      "title": "100% Free Local Studio",
+      "group": "Local / Free",
+      "start_mode": "sketch",
+      "mode": "freeform",
+      "advanced": true,
+      "description": "Zero-API-cost pipeline with local Ollama critique, local Canny edge extraction, and local Lanczos 2× upscaling.",
+      "cards": [
+        {
+          "recipe_id": "llm-partner",
+          "endpoint": "ollama-local",
+          "prompt": "Critique the proportions, massing, and focal hierarchy of this architectural study.",
+          "link_from": "source",
+          "x": 400,
+          "y": 60
+        },
+        {
+          "recipe_id": "local-canny",
+          "endpoint": null,
+          "prompt": "",
+          "link_from": "source",
+          "x": 400,
+          "y": 420
+        },
+        {
+          "recipe_id": "local-upscale",
+          "endpoint": null,
+          "prompt": "",
+          "link_from": "source",
+          "x": 780,
+          "y": 420
+        }
+      ]
+    },
+    {
+      "id": "render-passes-pack",
+      "title": "Render Passes & Analysis Pack",
+      "group": "Architecture",
+      "start_mode": "sketch",
+      "mode": "freeform",
+      "description": "Extract Depth, Material ID, and Object Detection passes from a single render or sketch, then compare.",
+      "cards": [
+        {
+          "recipe_id": "depth-map",
+          "endpoint": "fal-ai/image-preprocessors/depth-anything/v2",
+          "prompt": "",
+          "link_from": "source",
+          "x": 400,
+          "y": 48
+        },
+        {
+          "recipe_id": "material-id",
+          "endpoint": "fal-ai/sam2/auto-segment",
+          "prompt": "",
+          "link_from": "source",
+          "x": 400,
+          "y": 420
+        },
+        {
+          "recipe_id": "detect-objects",
+          "endpoint": "fal-ai/florence-2-large/open-vocabulary-detection",
+          "prompt": "windows, roof, facade, trees, person",
+          "link_from": "source",
+          "x": 400,
+          "y": 792
+        },
+        {
+          "recipe_id": "compare",
+          "endpoint": null,
+          "prompt": "",
+          "link_from": [0, 1, 2],
+          "x": 780,
+          "y": 380
+        }
+      ]
+    },
+    {
+      "id": "pbr-material-studio",
+      "title": "PBR Material Studio",
+      "group": "Materials",
+      "start_mode": "text",
+      "mode": "freeform",
+      "description": "Generate seamless PBR material maps from text with PATINA, then extract or transform textures.",
+      "cards": [
+        {
+          "recipe_id": "pbr-material",
+          "endpoint": "fal-ai/patina/material",
+          "prompt": "weathered board-formed architectural concrete with subtle formwork tie holes and warm mineral variation",
+          "link_from": null,
+          "x": 400,
+          "y": 100
+        },
+        {
+          "recipe_id": "pbr-extract",
+          "endpoint": "fal-ai/patina/material/extract",
+          "prompt": "",
+          "link_from": 0,
+          "x": 780,
+          "y": 100
+        }
+      ]
+    }
+  ]
+}

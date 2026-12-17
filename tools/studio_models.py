@@ -12,46 +12,188 @@ MESHY = "meshy/v7.1/image-to-3d"
 MESHY_75 = "meshy/v7.5/image-to-3d"
 TOPAZ_CREATIVE = "topaz/upscale/image/creative"
 
-TEXT_BATCH = {SCHNELL: "FLUX.1 Schnell", FLUX_KREA: "FLUX.1 Krea", FLUX_DEV: "FLUX.1 Dev",
-              Z_IMAGE: "Z-Image Turbo"}
-TEXT_SINGLE = {**TEXT_BATCH, KREA_3: "Krea 3", NANO_BANANA_3: "Nano Banana 3"}
-IMAGE_EDIT = {"fal-ai/flux-2-pro/edit": "FLUX.2 Pro", "google/nano-banana-3/edit": "Nano Banana 3",
-              "fal-ai/nano-banana-2/edit": "Nano Banana 2"}
+FLUX_31_T2I = "blackforestlabs/flux-3.1/text-to-image"
+FLUX_31_FAST_T2I = "blackforestlabs/flux-3.1/fast/text-to-image"
+FLUX_3_T2I = "blackforestlabs/flux-3/text-to-image"
+SEEDREAM_55_T2I = "bytedance/seedream/v5.5/text-to-image"
+SEEDREAM_5_PRO_T2I = "bytedance/seedream/v5/pro/text-to-image"
+QWEN_3_T2I = "alibaba/qwen-image-3/text-to-image"
+
+FLUX_31_EDIT = "blackforestlabs/flux-3.1/edit-image"
+FLUX_31_FAST_EDIT = "blackforestlabs/flux-3.1/fast/edit-image"
+FLUX_3_EDIT = "blackforestlabs/flux-3/edit-image"
+SEEDREAM_55_EDIT = "bytedance/seedream/v5.5/edit"
+SEEDREAM_5_PRO_EDIT = "bytedance/seedream/v5/pro/edit"
+QWEN_3_EDIT = "alibaba/qwen-image-3/edit"
+BRIA_FIBO_2_EDIT = "bria/fibo-2/edit"
+BRIA_SKETCH_EDIT = "bria/fibo-edit/sketch_to_colored_image"
+
+TEXT_BATCH = {
+    SCHNELL: "FLUX.1 Schnell",
+    FLUX_KREA: "FLUX.1 Krea",
+    FLUX_DEV: "FLUX.1 Dev",
+    Z_IMAGE: "Z-Image Turbo",
+    FLUX_31_FAST_T2I: "FLUX 3.1 Fast",
+    FLUX_31_T2I: "FLUX 3.1",
+    SEEDREAM_55_T2I: "Seedream 5.5",
+    QWEN_3_T2I: "Qwen Image 3",
+}
+TEXT_SINGLE = {
+    FLUX_31_T2I: "FLUX 3.1",
+    FLUX_31_FAST_T2I: "FLUX 3.1 Fast",
+    FLUX_3_T2I: "FLUX 3",
+    SEEDREAM_55_T2I: "Seedream 5.5",
+    SEEDREAM_5_PRO_T2I: "Seedream 5.0 Pro",
+    QWEN_3_T2I: "Qwen Image 3",
+    NANO_BANANA_3: "Nano Banana 3",
+    KREA_3: "Krea 3",
+    SCHNELL: "FLUX.1 Schnell",
+    FLUX_DEV: "FLUX.1 Dev",
+    FLUX_KREA: "FLUX.1 Krea",
+    Z_IMAGE: "Z-Image Turbo",
+}
+IMAGE_EDIT = {
+    FLUX_31_EDIT: "FLUX 3.1 Edit",
+    FLUX_31_FAST_EDIT: "FLUX 3.1 Fast Edit",
+    FLUX_3_EDIT: "FLUX 3 Edit",
+    "fal-ai/flux-2-pro/edit": "FLUX.2 Pro",
+    SEEDREAM_55_EDIT: "Seedream 5.5 Edit",
+    SEEDREAM_5_PRO_EDIT: "Seedream 5.0 Pro Edit",
+    "google/nano-banana-3/edit": "Nano Banana 3",
+    "fal-ai/nano-banana-2/edit": "Nano Banana 2",
+    QWEN_3_EDIT: "Qwen Image 3 Edit",
+    BRIA_FIBO_2_EDIT: "Bria Fibo 2 Edit",
+    BRIA_SKETCH_EDIT: "Bria Sketch to Image",
+}
+GEMINI_IMAGE_MODELS = {
+    "gemini-2.5-flash-image": "Gemini 2.5 Flash Image",
+    "gemini-2.0-flash-exp-image-generation": "Gemini 2.0 Flash Image",
+}
+DEPTH_MODELS = {
+    "fal-ai/image-preprocessors/depth-anything/v2": "Depth Anything V2",
+    "fal-ai/marigold-v2": "Marigold V2 Depth",
+    "speridlabs/iris-z": "Iris-Z Depth",
+    "fal-ai/imageutils/depth": "MiDaS Depth",
+}
+MATERIAL_ID_MODELS = {
+    "fal-ai/sam2/auto-segment": "SAM 2 Material ID",
+    "fal-ai/image-preprocessors/sam": "SAM Auto-Segment",
+}
+DETECT_MODELS = {
+    "fal-ai/florence-2-large/open-vocabulary-detection": "Florence-2 Open Detection",
+    "fal-ai/florence-2-large/object-detection": "Florence-2 Object Detection",
+}
+PBR_TEXT_MODELS = {
+    "fal-ai/patina/material": "PATINA PBR Material",
+}
+PBR_EXTRACT_MODELS = {
+    "fal-ai/patina/material/extract": "PATINA PBR Extract",
+    "fal-ai/image-apps-v2/texture-transform": "Texture Transform",
+}
+LLM_MODELS = {
+    "gemini-2.5-flash": "Gemini 2.5 Flash (Fast)",
+    "gemini-2.5-pro": "Gemini 2.5 Pro",
+    "ollama-local": "Local Ollama (Free)",
+    "openai-compatible": "OpenAI / OpenRouter",
+}
+DIRECT_OPERATIONS = {"gemini_render", "llm_partner"}
+
+# Maps each Fal-backed operation to the Fal catalog category whose endpoints can be auto-mapped.
+# text_image_four stays strictly on verified multi-image batch models.
+OPERATION_CATEGORY = {
+    "text_image": "text-to-image",
+    "render_a": "image-to-image",
+    "render_b": "image-to-image",
+    "render": "image-to-image",
+    "sketch_render": "image-to-image",
+    "edit": "image-to-image",
+    "remove": "image-to-image",
+    "background": "image-to-image",
+    "upscale": "image-to-image",
+    "depth": "image-to-image",
+    "material_id": "image-to-image",
+    "detect": "image-to-image",
+    "pbr_text": "text-to-image",
+    "pbr_extract": "image-to-image",
+    "video": "image-to-video",
+    "mesh": "image-to-3d",
+}
 
 MODELS = {
     "text_image": TEXT_SINGLE,
     "text_image_four": TEXT_BATCH,
     **dict.fromkeys(("render_a", "render_b", "render", "sketch_render", "edit", "remove"), IMAGE_EDIT),
-    "segment": {"fal-ai/sam-3/image": "SAM 3", "fal-ai/sam-3-1/image": "SAM 3.1"},
+    "segment": {
+        "fal-ai/sam-3/image": "SAM 3",
+        "fal-ai/sam-3-1/image": "SAM 3.1",
+        "google/nano-banana-3/segment": "Nano Banana 3 Segment",
+    },
     "background": {"fal-ai/birefnet/v2": "BiRefNet V2", "fal-ai/birefnet": "BiRefNet"},
-    "video": {"bytedance/seedance-2.5/us/image-to-video": "Seedance 2.5 US",
-              SEEDANCE_FLASH: "Seedance 2.5 Flash", SEEDANCE_GLOBAL: "Seedance 2.5 Global"},
-    "mesh": {"fal-ai/trellis-2": "Trellis 2", MESHY: "Meshy 7.1", MESHY_75: "Meshy 7.5"},
-    "upscale": {"topaz/upscale/image/precision": "Topaz Precision", TOPAZ_CREATIVE: "Topaz Creative"},
+    "depth": DEPTH_MODELS,
+    "material_id": MATERIAL_ID_MODELS,
+    "detect": DETECT_MODELS,
+    "pbr_text": PBR_TEXT_MODELS,
+    "pbr_extract": PBR_EXTRACT_MODELS,
+    "video": {
+        "bytedance/seedance-2.5/us/image-to-video": "Seedance 2.5 US",
+        SEEDANCE_FLASH: "Seedance 2.5 Flash",
+        SEEDANCE_GLOBAL: "Seedance 2.5 Global",
+        "alibaba/wan-3.0/image-to-video": "Wan 3.0",
+        "alibaba/wan-3.0-prime/image-to-video": "Wan 3.0 Prime",
+        "blackforestlabs/flux-3-max/image-to-video": "FLUX 3 Max Video",
+        "blackforestlabs/flux-3.1/fast/image-to-video": "FLUX 3.1 Fast Video",
+    },
+    "mesh": {
+        "fal-ai/trellis-2": "Trellis 2",
+        MESHY_75: "Meshy 7.5",
+        MESHY: "Meshy 7.1",
+        "fal-ai/hyper3d/rodin/v2.5": "Hyper3D Rodin 2.5",
+        "fal-ai/hyper3d/rodin/v2.5/fast": "Hyper3D Rodin 2.5 Fast",
+    },
+    "upscale": {
+        "topaz/upscale/image/precision": "Topaz Precision",
+        TOPAZ_CREATIVE: "Topaz Creative",
+        "bria/increase-resolution": "Bria 4× Upscale",
+    },
+    "gemini_render": GEMINI_IMAGE_MODELS,
+    "llm_partner": LLM_MODELS,
 }
 
 
 def available_models(catalog):
     return {
         operation: [{"id": endpoint, "label": label} for endpoint, label in models.items()
-                    if endpoint in catalog["models"]]
+                    if operation in DIRECT_OPERATIONS or endpoint in catalog["models"]]
         for operation, models in MODELS.items()
     }
 
 
-def validate_model(operation, endpoint):
-    if operation in MODELS and endpoint not in MODELS[operation]:
-        raise ValueError("Choose a compatible model for this recipe.")
+def validate_model(operation, endpoint, catalog=None):
+    if operation not in MODELS:
+        return
+    if endpoint in MODELS[operation]:
+        return
+    category = OPERATION_CATEGORY.get(operation)
+    if catalog and category and endpoint in catalog.get("categories", {}).get(category, ()):
+        return
+    raise ValueError("Choose a compatible model for this recipe.")
 
 
-def text_arguments(endpoint, size, count):
+def text_arguments(endpoint, size, count, aspect_ratio="4:3"):
     width, height = size
-    arguments = {"image_size": {"width": width, "height": height}, "output_format": "png"}
-    if endpoint != KREA_3:
-        arguments["num_images"] = count
-    if endpoint == Z_IMAGE:
-        arguments["enable_prompt_expansion"] = False
+    if endpoint in (SCHNELL, FLUX_DEV, FLUX_KREA, Z_IMAGE):
+        arguments = {"image_size": {"width": width, "height": height}, "output_format": "png", "num_images": count}
+        if endpoint == Z_IMAGE:
+            arguments["enable_prompt_expansion"] = False
+        return arguments
+    if endpoint == KREA_3:
+        return {"image_size": {"width": width, "height": height}, "output_format": "png"}
     if endpoint == NANO_BANANA_3:
-        arguments.pop("image_size")
-        arguments.update(aspect_ratio="4:3", resolution="1K", thinking_level="minimal")
+        ratio = aspect_ratio if aspect_ratio and aspect_ratio != "auto" else "4:3"
+        return {"output_format": "png", "aspect_ratio": ratio, "resolution": "1K", "thinking_level": "minimal"}
+    arguments = {"output_format": "png"}
+    if endpoint.startswith(("blackforestlabs/flux-3", "bytedance/seedream", "alibaba/qwen-image-3")):
+        arguments["image_size"] = {"width": width, "height": height}
+    if count > 1:
+        arguments["num_images"] = count
     return arguments

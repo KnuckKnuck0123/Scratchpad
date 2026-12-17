@@ -1,8 +1,20 @@
 # Scratchpad for ComfyUI Desktop
 
-Open **Scratchpad** in the ComfyUI Desktop sidebar, then **Open Scratchpad**. Draw with the pen, drop a local image, or use **Open image**. The Desktop profile keeps one draft and one recoverable previous sketch. **Clear sketch** starts a blank sheet. **Restore cleared sketch** brings the previous one back. **Save as Project** asks for a name and uses the sketch as the project's source.
+Open **Scratchpad** in the ComfyUI Desktop sidebar, then **Open Scratchpad**. Draw with the pen, drop a local image, use **Open image**, or launch one of the six **Workshop templates** directly from the start screen or **Templates** header button. The Desktop profile keeps one draft and one recoverable previous sketch. **Clear sketch** starts a blank sheet. **Restore cleared sketch** brings the previous one back. **Save as Project** asks for a name and uses the sketch as the project's source.
 
-Open a saved project from the **Project** picker. **Move to Trash** hides the project and **Trash → Restore** brings back its source, masks, layout, and stages. The project canvas runs Source → Render A / Render B → Selected result → Masked edit → Export.
+Open a saved project from the **Project** picker. **Move to Trash** hides the project and **Trash → Restore** brings back its source, masks, layout, and stages. Projects start in **Studio Spine** mode (`Source → Render A / Render B → Selected result → Masked edit → Export`) or **Freeform** mode (`Source` + drag-wired recipe cards; switch anytime with the **Studio Spine / Freeform** toolbar toggle).
+
+## Freeform wiring, Fan-Out, and Glass Box ("Open in ComfyUI")
+
+- **Drag-to-wire:** Drag from any card's right output dot (`.port.out`) onto another card's input dot to connect images (or connect **LLM Design Partner** text outputs into downstream prompts). Drop onto empty canvas to add and auto-position a new card at the drop coordinates. Click a wire and press `Delete`/`Backspace` (or double-click it) to disconnect.
+- **Undo / Redo & Tidy canvas:** Use toolbar **Undo** / **Redo** (`Ctrl+Z` / `Ctrl+Y`) and **Tidy canvas** for topological auto-layout.
+- **Fan out models…:** Click **Fan out models…** on **Source** (or **Fan out prompt…** on an **LLM Design Partner** card) to spawn 2–4 models side-by-side with an optional auto-wired **Comparison board**.
+- **Open in ComfyUI (Glass Box):** Click **Open in ComfyUI** on any card or saved stage to convert its underlying pipeline into a left-to-right ComfyUI workflow graph and load it directly onto the native ComfyUI canvas (or download `.comfyui.json` when running standalone).
+
+## Providers & zero-cost local tools
+
+- Open **Settings** to manage **Fal**, **Google Gemini (AI Studio)**, and **LLM / Local Ollama** (`http://127.0.0.1:11434/v1` or any OpenAI-compatible API). Keys are saved in Windows Credential Manager / macOS Keychain and excluded from `.scratchpad.zip` bundles.
+- **Local · Free** recipes (`Local Canny Edges`, `Local Lanczos Upscale`, `Cut out selection`, `Comparison board`, and local Ollama) execute without provider fees or cost confirmation prompts.
 
 ## Add and connect recipes
 

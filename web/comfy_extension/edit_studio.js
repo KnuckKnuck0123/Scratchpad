@@ -2,23 +2,29 @@ import { app } from "../../scripts/app.js";
 
 let frame;
 let fullscreen;
+let frameParent;
+function restore() {
+  if (!fullscreen) return;
+  if (frameParent && frame) frameParent.append(frame);
+  fullscreen.remove();
+  fullscreen = null;
+}
 function expand() {
-  if (fullscreen) return;
+  if (fullscreen || !frame) return;
   const panel=document.createElement("div");
   Object.assign(panel.style,{position:"fixed",inset:"0",zIndex:"9999",background:"#000",display:"flex",flexDirection:"column"});
   const close=document.createElement("button");close.textContent="Return to ComfyUI canvas";
   Object.assign(close.style,{padding:"12px",background:"#111",color:"#fff",border:"1px solid #444",cursor:"pointer"});
-  const parent=frame.parentElement;
-  const restore=()=>{parent.append(frame);panel.remove();fullscreen=null;};
+  frameParent=frame.parentElement;
   close.onclick=restore;
   panel.append(close,frame);document.body.append(panel);fullscreen=panel;
   close.focus();
 }
 app.registerExtension({
-  name:"GRW.EditStudio",
+  name:"Scratchpad.Canvas",
   async setup() {
     app.extensionManager.registerSidebarTab({
-      id:"grw-edit-studio",icon:"icon-[lucide--image]",title:"Scratchpad",tooltip:"Scratchpad",type:"custom",
+      id:"scratchpad",icon:"icon-[lucide--image]",title:"Scratchpad",tooltip:"Scratchpad",type:"custom",
       render(element) {
         if(!frame) {
           frame=document.createElement("iframe");frame.src="/edit-workspace/";frame.title="Scratchpad";
@@ -30,8 +36,23 @@ app.registerExtension({
         open.onclick=expand;element.append(open,frame);
       }
     });
-    window.addEventListener("message",event=>{
-      if(event.origin===location.origin && event.source===frame?.contentWindow && event.data?.type==="edit-studio-expand")expand();
+    window.addEventListener("message", async event => {
+      if (event.origin !== location.origin || event.source !== frame?.contentWindow) return;
+      if (event.data?.type === "edit-studio-expand") {
+        expand();
+      } else if (event.data?.type === "scratchpad-open-graph" && event.data.graph) {
+        if (fullscreen) restore();
+        try {
+          await app.loadGraphData(
+            event.data.graph,
+            true,
+            true,
+            event.data.title || "Scratchpad Workflow"
+          );
+        } catch {
+          await app.loadGraphData(event.data.graph);
+        }
+      }
     });
   }
 });

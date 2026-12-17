@@ -8,18 +8,20 @@ from datetime import datetime, timezone
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import uuid
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 import numpy as np
 
 from update_fal_catalog import collect_models, fetch_page, build_catalog, write_catalog
-import studio_media
+import studio_comfy_graph
 import studio_cost
+import studio_media
 import studio_models
 from time import monotonic
 
@@ -29,6 +31,13 @@ LOCK = threading.RLock()
 CATALOG_LOCK = threading.Lock()
 TEXT_IMAGE_COUNTS = {"text_image": 1, "text_image_four": 4}
 TEXT_IMAGE_SIZE = (1024, 768)
+ASPECT_SIZES = {
+    "1:1": (1024, 1024),
+    "4:3": (1024, 768),
+    "3:4": (768, 1024),
+    "16:9": (1344, 768),
+    "9:16": (768, 1344),
+}
 RENDER_OPERATIONS = ("render_a", "render_b", "render", "sketch_render")
 
 
@@ -38,13 +47,18 @@ def write_json(path, value):
     temporary.replace(path)
 
 
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
 class Workspace:
-    def __init__(self, comfy_root, comfy_url, input_dir=None, output_dir=None, credentials=None):
+    def __init__(self, comfy_root, comfy_url, input_dir=None, output_dir=None, credentials=None, providers=None):
         self.root = comfy_root.resolve()
         self.input = Path(input_dir or self.root / "input").resolve()
         self.output = Path(output_dir or self.root / "output").resolve()
         self.url = comfy_url.rstrip("/")
-        self.credentials = credentials
+        self.providers = providers
+        self.credentials = credentials or (providers.fal if providers else None)
         self.scoped_prompts_ready = False
         self.projects = self.input / "edit_workspace"
         self.projects.mkdir(parents=True, exist_ok=True)
@@ -82,13 +96,107 @@ class Workspace:
     def save(self, project):
         write_json(self.path(project["id"]) / "project.json", project)
 
+    def _project_mtime_iso(self, project_id):
+        mtime = (self.path(project_id) / "project.json").stat().st_mtime
+        return datetime.fromtimestamp(mtime, timezone.utc).isoformat()
+
+    def _preview_file(self, project):
+        stages = project.get("stages") or []
+        for stage in reversed(stages):
+            if (stage.get("media_type") or "image") == "image" and stage.get("operation") != "segment":
+                file_name = stage.get("file")
+                if file_name and not file_name.endswith((".mp4", ".glb")):
+                    return file_name
+                if stage.get("preview_file"):
+                    return stage["preview_file"]
+                if file_name:
+                    return file_name
+        if stages and stages[-1].get("preview_file"):
+            return stages[-1]["preview_file"]
+        return "source.png"
+
     def list_projects(self, *, trashed=False):
         projects = (self.read(path.parent.name, include_trashed=True)
                     for path in self.projects.glob("*/project.json"))
         items = [project for project in projects if bool(project.get("trashed_at")) == trashed]
         if trashed:
             items.sort(key=lambda project: project["trashed_at"], reverse=True)
+        else:
+            items.sort(
+                key=lambda project: project.get("updated_at") or self._project_mtime_iso(project["id"]),
+                reverse=True,
+            )
         return items
+
+    def list_project_summaries(self, *, trashed=False):
+        summaries = []
+        for project in self.list_projects(trashed=trashed):
+            mtime_iso = self._project_mtime_iso(project["id"])
+            summaries.append({
+                **project,
+                "draft": bool(project.get("draft", False)),
+                "updated_at": project.get("updated_at") or mtime_iso,
+                "preview_file": self._preview_file(project),
+                "stage_count": len(project.get("stages", [])),
+                "card_count": len((project.get("canvas") or {}).get("recipes", [])),
+            })
+        if trashed:
+            summaries.sort(key=lambda item: item["trashed_at"], reverse=True)
+        else:
+            summaries.sort(key=lambda item: item["updated_at"], reverse=True)
+        return summaries
+
+    def custom_templates_path(self):
+        return self.projects / ".custom_templates.json"
+
+    def _read_custom_templates(self):
+        path = self.custom_templates_path()
+        if not path.is_file():
+            return []
+        try:
+            items = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(items, list):
+            return []
+        return [{**item, "custom": True} for item in items if isinstance(item, dict)]
+
+    def list_templates(self, builtin_path):
+        doc = json.loads(Path(builtin_path).read_text(encoding="utf-8"))
+        custom = self._read_custom_templates()
+        return {"version": doc.get("version", 1), "templates": [*doc.get("templates", []), *custom]}
+
+    def save_template(self, data):
+        with LOCK:
+            title = str(data.get("title") or "").strip()[:80]
+            if not title:
+                raise ValueError("Enter a template name.")
+            cards = data.get("cards")
+            if not isinstance(cards, list) or not (1 <= len(cards) <= 12):
+                raise ValueError("Templates must include between 1 and 12 cards.")
+            template = {
+                "id": "custom-" + str(uuid.uuid4())[:8],
+                "title": title,
+                "group": str(data.get("group") or "Custom").strip()[:40] or "Custom",
+                "start_mode": "text" if data.get("start_mode") == "text" else "sketch",
+                "mode": "freeform",
+                "description": str(data.get("description") or "Custom Scratchpad workflow.").strip()[:200] or "Custom Scratchpad workflow.",
+                "custom": True,
+                "cards": copy.deepcopy(cards),
+            }
+            custom = self._read_custom_templates()
+            custom.append(template)
+            write_json(self.custom_templates_path(), custom)
+            return template
+
+    def delete_template(self, template_id):
+        with LOCK:
+            custom = self._read_custom_templates()
+            remaining = [item for item in custom if item.get("id") != template_id]
+            if len(remaining) == len(custom):
+                raise ValueError("Custom template not found.")
+            write_json(self.custom_templates_path(), remaining)
+            return {"deleted": template_id}
 
     def set_trashed(self, project_id, trashed):
         with LOCK:
@@ -101,6 +209,70 @@ class Workspace:
                 project.pop("trashed_at", None)
             self.save(project)
             return project
+
+    def rename(self, project, name):
+        cleaned = str(name or "").strip()[:100]
+        if not cleaned:
+            raise ValueError("Enter a project name.")
+        project["name"] = cleaned
+        project["updated_at"] = _now_iso()
+        self.save(project)
+        return project
+
+    def promote(self, project, name=None):
+        project.pop("draft", None)
+        if name is not None:
+            cleaned = str(name).strip()[:100]
+            if cleaned:
+                project["name"] = cleaned
+        project["updated_at"] = _now_iso()
+        self.save(project)
+        return project
+
+    def duplicate(self, project):
+        with LOCK:
+            source_dir = self.path(project["id"])
+            new_id = str(uuid.uuid4())
+            dest = self.path(new_id)
+            shutil.copytree(source_dir, dest, ignore=shutil.ignore_patterns("*.tmp"))
+            now = _now_iso()
+            cloned = copy.deepcopy(project)
+            cloned["id"] = new_id
+            cloned["name"] = project["name"][:88] + " (copy)"
+            cloned["job"] = None
+            cloned["created_at"] = now
+            cloned["updated_at"] = now
+            cloned.pop("trashed_at", None)
+            cloned.pop("draft", None)
+            self.save(cloned)
+            return cloned
+
+    def purge(self, project_id):
+        with LOCK:
+            directory = self.path(project_id)
+            project = self.read(project_id, include_trashed=True)
+            if project.get("job"):
+                raise ValueError("Wait for the active stage before deleting this project.")
+            shutil.rmtree(directory)
+            return {"deleted": project_id}
+
+    def clear_drafts(self, keep_id=None):
+        with LOCK:
+            removed = 0
+            for project in self.list_projects(trashed=False):
+                if project.get("draft") is True and project["id"] != keep_id and not project.get("job"):
+                    shutil.rmtree(self.path(project["id"]))
+                    removed += 1
+            return {"removed": removed}
+
+    def empty_trash(self):
+        with LOCK:
+            removed = 0
+            for project in self.list_projects(trashed=True):
+                if not project.get("job"):
+                    shutil.rmtree(self.path(project["id"]))
+                    removed += 1
+            return {"removed": removed}
 
     def image(self, encoded):
         content = base64.b64decode(encoded.split(",", 1)[-1], validate=True)
@@ -118,20 +290,68 @@ class Workspace:
         directory.mkdir()
         image.save(directory / "source.png")
         Image.new("L", image.size).save(directory / "mask.png")
+        now = _now_iso()
         project = {"id": project_id, "name": data.get("name", "Untitled image")[:100],
                    "width": image.width, "height": image.height, "mask": "mask.png",
                    "mask_revision": 0, "stages": [], "job": None, "active_base": None,
                    "base_masks": {"source": "mask.png"},
-                   "canvas": {"version": 1, "options": {}, "view": {"x": 40, "y": 40, "zoom": 0.8}}}
+                   "canvas": {"version": 1, "options": {}, "view": {"x": 40, "y": 40, "zoom": 0.8}},
+                   "created_at": now, "updated_at": now}
+        if data.get("draft"):
+            project["draft"] = True
         self.save(project)
         return project
+
+    def _catalog(self):
+        return json.loads((ROOT / "catalog/fal_endpoint_catalog.json").read_text(encoding="utf-8"))
+
+    def pavilion_sketch(self):
+        img = Image.new("RGB", TEXT_IMAGE_SIZE, "#faf8f4")
+        draw = ImageDraw.Draw(img)
+        ink = "#1c1c1c"
+        light = "#8a8a8a"
+        # Horizon & site lines
+        draw.line([(40, 560), (984, 560)], fill=light, width=2)
+        draw.line([(40, 595), (984, 575)], fill=light, width=1)
+        # Water / reflecting pool plane
+        draw.polygon([(120, 560), (880, 560), (960, 700), (60, 700)], outline=light, width=2)
+        for y in (600, 635, 670):
+            draw.line([(160, y), (840, y)], fill="#cfcac0", width=1)
+        # Concrete core wall
+        draw.rectangle([280, 310, 470, 560], outline=ink, width=3)
+        draw.line([(335, 310), (335, 560)], fill=light, width=1)
+        draw.line([(415, 310), (415, 560)], fill=light, width=1)
+        # Cantilevered upper pavilion roof & floor slab
+        draw.polygon([(150, 275), (860, 235), (880, 268), (150, 305)], outline=ink, width=4)
+        draw.polygon([(170, 445), (830, 435), (830, 465), (170, 475)], outline=ink, width=3)
+        # Mullions & glazing
+        for x in (230, 310, 520, 620, 720, 810):
+            top_y = int(288 - (x - 150) * 0.035)
+            bot_y = int(455 - (x - 170) * 0.015)
+            draw.line([(x, top_y), (x, bot_y)], fill=ink, width=2)
+        # Plinth steps down to water
+        draw.polygon([(220, 520), (760, 515), (790, 560), (190, 560)], outline=ink, width=2)
+        draw.line([(205, 540), (775, 537)], fill=light, width=2)
+        # Minimalist tree massing on left & right
+        draw.ellipse([75, 290, 195, 420], outline=light, width=2)
+        draw.line([(135, 420), (135, 560)], fill=ink, width=2)
+        draw.ellipse([845, 350, 945, 455], outline=light, width=2)
+        draw.line([(895, 455), (895, 560)], fill=ink, width=2)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return self.create({
+            "name": "Cantilever Pavilion Sketch",
+            "image": base64.b64encode(buf.getvalue()).decode("ascii"),
+            "draft": True,
+        })
 
     def sample(self):
         path = self.output / "recipes/reference_guided_demo_00001_.png"
         if not path.exists():
             path = self.root / "output/recipes/reference_guided_demo_00001_.png"
         project = self.create({"name": "Building edit study",
-                               "image": base64.b64encode(path.read_bytes()).decode()})
+                               "image": base64.b64encode(path.read_bytes()).decode(),
+                               "draft": True})
         mask = self.root / "output/recipes/region_edit/facade_mask_00004_.png"
         if mask.exists():
             project = self.save_mask(project, {"mask": base64.b64encode(mask.read_bytes()).decode()})
@@ -146,6 +366,7 @@ class Workspace:
         mask.save(self.path(project["id"]) / name)
         project.update(mask=name, mask_revision=revision)
         project.setdefault("base_masks", {})[project.get("active_base") or "source"] = name
+        project["updated_at"] = _now_iso()
         self.save(project)
         return project
 
@@ -173,6 +394,7 @@ class Workspace:
             Image.new("L", (project["width"], project["height"])).save(self.path(project["id"]) / name)
             project["base_masks"][key] = name
         project["mask"] = project["base_masks"][key]
+        project["updated_at"] = _now_iso()
         self.save(project)
         return project
 
@@ -180,9 +402,10 @@ class Workspace:
         canvas = data["canvas"]
         if not isinstance(canvas, dict) or canvas.get("version") != 1:
             raise ValueError("Unsupported canvas version.")
-        if len(json.dumps(canvas)) > 50000:
+        if len(json.dumps(canvas)) > 250000:
             raise ValueError("Canvas settings exceed the supported size.")
         project["canvas"] = canvas
+        project["updated_at"] = _now_iso()
         self.save(project)
         return project
 
@@ -197,15 +420,19 @@ class Workspace:
 
     def run_context(self, project, data):
         context = copy.deepcopy(project)
-        if "input_stage" not in data or data["operation"] in TEXT_IMAGE_COUNTS:
+        if "input_stage" not in data or data["operation"] in (*TEXT_IMAGE_COUNTS, "pbr_text"):
+            return context
+        if data.get("input_stage") in ("none", None, "") and data["operation"] in studio_models.DIRECT_OPERATIONS:
             return context
         selected = data["input_stage"]
         if selected == "selected":
             selected = project.get("active_base") or "source"
+        if isinstance(selected, str) and selected.startswith("recipe:"):
+            raise ValueError("Run the connected upstream card first before running this card.")
         stage = next((s for s in project["stages"] if s["id"] == selected), None)
         if selected != "source" and (not stage or stage["operation"] == "segment" or stage.get("media_type", "image") != "image"):
             raise ValueError("Choose a completed image for this recipe.")
-        if stage and (stage["width"], stage["height"]) != (project["width"], project["height"]) and data["operation"] not in ("export", "upscale", "compare", "video", "mesh"):
+        if stage and (stage["width"], stage["height"]) != (project["width"], project["height"]) and data["operation"] in ("edit", "remove", "cutout"):
             raise ValueError("Use an original-size image before editing or selecting. Upscale after editing.")
         context["active_base"] = None if selected == "source" else selected
         context["mask"] = project.get("base_masks", {}).get(context["active_base"] or "source", "mask.png")
@@ -217,7 +444,8 @@ class Workspace:
         if operation not in studio_media.MEDIA_RECIPES and operation != "sketch_render":
             raise ValueError("Setup checks are available for sketch rendering, video, and 3D recipes.")
         context = self.run_context(project, data)
-        studio_models.validate_model(operation, data.get("endpoint"))
+        catalog = self._catalog()
+        studio_models.validate_model(operation, data.get("endpoint"), catalog)
         graph = self.graph(context, data, "setup-check")
         provider = graph["4"]
         node_name = provider["class_type"]
@@ -246,6 +474,8 @@ class Workspace:
         def node(key, kind, **inputs):
             nodes[str(key)] = {"class_type": kind, "inputs": inputs}
         operation = data["operation"]
+        raw_aspect = str(data.get("aspect_ratio") or "auto").strip()
+        aspect_ratio = raw_aspect if raw_aspect in ASPECT_SIZES else "auto"
         prefix = f"edit_workspace/{project['id']}/{run_id}"
         if operation in TEXT_IMAGE_COUNTS:
             prompt = data.get("prompt", "").strip()
@@ -253,9 +483,136 @@ class Workspace:
                 raise ValueError("Describe the image you want to generate.")
             endpoint = data["endpoint"]
             studio_models.validate_model(operation, endpoint)
-            arguments = studio_models.text_arguments(endpoint, TEXT_IMAGE_SIZE, TEXT_IMAGE_COUNTS[operation])
-            node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=prompt, seed=int(data.get("seed", -1)),
-                 aspect_ratio="auto", extra_arguments=json.dumps(arguments))
+            target_size = ASPECT_SIZES.get(aspect_ratio, TEXT_IMAGE_SIZE)
+            arguments = studio_models.text_arguments(
+                endpoint, target_size, TEXT_IMAGE_COUNTS[operation], aspect_ratio=aspect_ratio
+            )
+            raw_seed = data.get("seed")
+            seed = int(raw_seed) if raw_seed not in (None, "") else -1
+            node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=prompt, seed=seed,
+                 aspect_ratio=aspect_ratio, extra_arguments=json.dumps(arguments))
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            node(10, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation == "llm_partner":
+            prompt = data.get("prompt", "").strip()
+            if not prompt:
+                raise ValueError("Enter a prompt or question for the AI partner.")
+            endpoint = data.get("endpoint") or "gemini-2.5-flash"
+            studio_models.validate_model(operation, endpoint)
+            provider = data.get("provider")
+            if provider not in ("gemini", "llm"):
+                provider = "llm" if endpoint in ("ollama-local", "openai-compatible") else "gemini"
+            model = (data.get("model") or endpoint).strip()
+            system_role = data.get("system_role") or "Prompt Director"
+            partner_inputs = {
+                "provider": provider,
+                "model": model,
+                "system_role": system_role,
+                "prompt": prompt,
+            }
+            if data.get("input_stage") and data.get("input_stage") != "none":
+                node(1, "LoadImage", image=source)
+                partner_inputs["image"] = ["1", 0]
+            node(4, "ScratchpadLLMPartner", **partner_inputs)
+            node(9, "PreviewAny", source=["4", 0])
+            return nodes
+        if operation == "gemini_render":
+            prompt = data.get("prompt", "").strip()
+            if not prompt:
+                raise ValueError("Describe the image you want to generate.")
+            endpoint = data.get("endpoint") or "gemini-2.5-flash-image"
+            studio_models.validate_model(operation, endpoint)
+            aspect_ratio = data.get("aspect_ratio") or "auto"
+            gemini_inputs = {
+                "model": endpoint,
+                "prompt": prompt,
+                "aspect_ratio": aspect_ratio,
+            }
+            if data.get("input_stage") and data.get("input_stage") != "none":
+                node(1, "LoadImage", image=source)
+                gemini_inputs["image_1"] = ["1", 0]
+            node(4, "ScratchpadGeminiGenerate", **gemini_inputs)
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            node(10, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation == "local_canny":
+            node(1, "LoadImage", image=source)
+            node(4, "Canny", image=["1", 0],
+                 low_threshold=float(data.get("low_threshold", 0.4)),
+                 high_threshold=float(data.get("high_threshold", 0.8)))
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            return nodes
+        if operation == "local_upscale":
+            image_ref = source
+            base_width, base_height = project["width"], project["height"]
+            if project.get("active_base"):
+                active = next((s for s in project["stages"] if s["id"] == project["active_base"]), None)
+                if active and active.get("width") and active.get("height"):
+                    base_width, base_height = active["width"], active["height"]
+            elif data.get("stage"):
+                chosen = next((s for s in project["stages"] if s["id"] == data["stage"]), None)
+                if data["stage"] == "source":
+                    chosen = {"file": "source.png", "width": project["width"], "height": project["height"]}
+                if not chosen or chosen.get("operation") == "segment" or chosen.get("media_type", "image") != "image":
+                    raise ValueError("Choose a completed image stage to upscale.")
+                image_ref = (directory / chosen["file"]).relative_to(self.input).as_posix()
+                base_width = chosen.get("width", base_width)
+                base_height = chosen.get("height", base_height)
+            node(1, "LoadImage", image=image_ref)
+            if data.get("upscale_model"):
+                node(3, "UpscaleModelLoader", model_name=data["upscale_model"])
+                node(4, "ImageUpscaleWithModel", upscale_model=["3", 0], image=["1", 0])
+            else:
+                scale = int(data.get("scale", 2))
+                width = int(data.get("width") or base_width * scale)
+                height = int(data.get("height") or base_height * scale)
+                node(4, "ImageScale", image=["1", 0],
+                     upscale_method=data.get("upscale_method", "lanczos"),
+                     width=width, height=height, crop="disabled")
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            return nodes
+        if operation == "depth":
+            node(1, "LoadImage", image=source)
+            node(4, "ScratchpadFalRender", endpoint=data["endpoint"], prompt="", image_1=["1", 0],
+                 seed=-1, aspect_ratio="auto", extra_arguments="{}")
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            node(10, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation == "material_id":
+            node(1, "LoadImage", image=source)
+            node(4, "ScratchpadFalRender", endpoint=data["endpoint"], prompt="", image_1=["1", 0],
+                 seed=-1, aspect_ratio="auto", extra_arguments=json.dumps({"output_format": "png"}))
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            node(10, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation == "detect":
+            endpoint = data["endpoint"]
+            prompt = data.get("prompt", "windows, roof, facade, trees, person").strip()
+            if not prompt and endpoint == "fal-ai/florence-2-large/open-vocabulary-detection":
+                raise ValueError("Describe the objects or elements to detect.")
+            node(1, "LoadImage", image=source)
+            node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=prompt, image_1=["1", 0],
+                 seed=-1, aspect_ratio="auto", extra_arguments="{}")
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            node(10, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation in ("pbr_text", "pbr_extract"):
+            endpoint = data["endpoint"]
+            raw_seed = data.get("seed")
+            seed = int(raw_seed) if raw_seed not in (None, "") else -1
+            if operation == "pbr_text":
+                studio_models.validate_model(operation, endpoint)
+                prompt = data.get("prompt", "").strip()
+                if not prompt:
+                    raise ValueError("Describe the PBR material you want to generate.")
+                node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=prompt, seed=seed,
+                     aspect_ratio="auto", extra_arguments=json.dumps({"output_format": "png"}))
+            else:
+                node(1, "LoadImage", image=source)
+                node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=data.get("prompt", "").strip(),
+                     image_1=["1", 0], seed=seed, aspect_ratio="auto",
+                     extra_arguments=json.dumps({"output_format": "png"}))
             node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
             node(10, "PreviewAny", source=["4", 1])
             return nodes
@@ -266,18 +623,23 @@ class Workspace:
             prompt = data.get("prompt", "").strip()
             if not prompt:
                 raise ValueError("Describe this render option.")
+            target_w, target_h = (
+                ASPECT_SIZES[aspect_ratio] if aspect_ratio in ASPECT_SIZES else (project["width"], project["height"])
+            )
             extra = {"output_format": "png"}
-            if data["endpoint"].startswith("fal-ai/flux-2"):
-                extra["image_size"] = {"width": project["width"], "height": project["height"]}
-            else:
+            if data["endpoint"].startswith(("fal-ai/flux-2", "blackforestlabs/flux-3", "bytedance/seedream")):
+                extra["image_size"] = {"width": target_w, "height": target_h}
+            elif "nano-banana" in data["endpoint"]:
                 extra.update(resolution="1K", num_images=1)
             direction = ("Turn image 1 from a sketch into a finished render. Preserve its subject, silhouette, "
                          "viewpoint, proportions, placement of parts, and overall composition. Treat draft marks "
                          "as construction lines and render resolved surfaces and edges. " if operation == "sketch_render"
                          else "Render image 1 preserving its camera, massing, proportions and openings. ")
+            raw_seed = data.get("seed")
+            seed = int(raw_seed) if raw_seed not in (None, "") else 421
             node(4, "ScratchpadFalRender", endpoint=data["endpoint"],
                  prompt=direction + prompt,
-                 image_1=["1", 0], seed=int(data.get("seed", 421)), extra_arguments=json.dumps(extra))
+                 image_1=["1", 0], seed=seed, aspect_ratio=aspect_ratio, extra_arguments=json.dumps(extra))
             reference = data.get("reference_file")
             if reference:
                 if reference not in {r["file"] for r in project.get("references", [])}:
@@ -286,10 +648,10 @@ class Workspace:
                 nodes["4"]["inputs"]["image_2"] = ["6", 0]
                 nodes["4"]["inputs"]["prompt"] += " Image 2 supplies only the material, lighting and visual style. Keep image 1's subject and layout."
             node(5, "ImageScale", image=["4", 0], upscale_method="lanczos",
-                 width=project["width"], height=project["height"], crop="disabled")
+                 width=target_w, height=target_h, crop="disabled")
             node(9, "SaveImage", images=["5", 0], filename_prefix=prefix)
         elif operation in studio_media.MEDIA_RECIPES:
-            contract = studio_media.media_contract(data)
+            contract = studio_media.media_contract(data, self._catalog())
             image_input = ["1", 0]
             # Flatten transparent subjects onto white before RGB-only provider upload.
             if operation == "mesh":
@@ -325,12 +687,14 @@ class Workspace:
                 prompt = ("Edit image 1 using image 2 as a mask reference. White is the region to change. "
                           "Preserve the camera, geometry and all unselected content. " + prompt)
             extra = {"output_format": "png"}
-            if data["endpoint"].startswith("fal-ai/flux-2"):
+            if data["endpoint"].startswith(("fal-ai/flux-2", "blackforestlabs/flux-3", "bytedance/seedream")):
                 extra["image_size"] = {"width": project["width"], "height": project["height"]}
-            else:
+            elif "nano-banana" in data["endpoint"]:
                 extra.update(resolution="1K", num_images=1)
+            raw_seed = data.get("seed")
+            edit_seed = int(raw_seed) if raw_seed not in (None, "") else 421
             node(4, "ScratchpadFalRender", endpoint=data["endpoint"], prompt=prompt, image_1=["1", 0],
-                 image_2=["2", 0], seed=int(data.get("seed", 421)), aspect_ratio="auto",
+                 image_2=["2", 0], seed=edit_seed, aspect_ratio="auto",
                  extra_arguments=json.dumps(extra))
             node(5, "ImageCompositeMasked", destination=["1", 0], source=["4", 0],
                  x=0, y=0, resize_source=True, mask=["3", 0])
@@ -376,12 +740,18 @@ class Workspace:
             node(1, "LoadImage", image=(directory / stage["file"]).relative_to(self.input).as_posix())
             image_input = ["1", 0]
             if operation == "upscale":
-                settings = {"upscale_factor": 2, "output_format": "png"}
-                if data["endpoint"] == studio_models.TOPAZ_CREATIVE:
-                    settings.update(model="Bloom 2", color_preservation=True)
+                endpoint = data["endpoint"]
+                if endpoint.startswith("topaz/"):
+                    settings = {"upscale_factor": 2, "output_format": "png"}
+                    if endpoint == studio_models.TOPAZ_CREATIVE:
+                        settings.update(model="Bloom 2", color_preservation=True)
+                    else:
+                        settings.update(model="High Fidelity V2", face_enhancement=False)
+                elif endpoint == "bria/increase-resolution":
+                    settings = {"desired_increase": 2}
                 else:
-                    settings.update(model="High Fidelity V2", face_enhancement=False)
-                node(4, "ScratchpadFalRender", endpoint=data["endpoint"], prompt="", image_1=["1", 0],
+                    settings = {}
+                node(4, "ScratchpadFalRender", endpoint=endpoint, prompt="", image_1=["1", 0],
                      extra_arguments=json.dumps(settings))
                 image_input = ["4", 0]
             node(9, "SaveImage", images=image_input, filename_prefix=prefix)
@@ -392,17 +762,36 @@ class Workspace:
             node(10, "PreviewAny", source=["4", 2 if operation == "segment" else 1])
         return nodes
 
+    def _is_free_ollama(self, data, graph=None):
+        if data.get("operation") != "llm_partner":
+            return False
+        if data.get("endpoint") == "ollama-local":
+            return True
+        if graph:
+            inputs4 = graph.get("4", {}).get("inputs", {})
+            if inputs4.get("provider") == "llm" and inputs4.get("model") in ("ollama-local", "local"):
+                return True
+        return data.get("provider") == "llm" and data.get("model") in (None, "", "ollama-local")
+
     def quote(self, project, data):
         if project["job"]:
             raise ValueError("Wait for the active stage to finish.")
         if data["operation"] in studio_cost.LOCAL_OPERATIONS:
             raise ValueError("This operation runs locally.")
-        studio_models.validate_model(data["operation"], data.get("endpoint"))
+        studio_models.validate_model(data["operation"], data.get("endpoint"), self._catalog())
         graph = self.graph(self.run_context(project, data), data, "cost-preview")
         estimate = studio_cost.estimate(graph, self.input)
         if data["operation"] == "sketch_render":
             estimate["image_uploads"] = 1 + int("image_2" in graph["4"]["inputs"])
-        if self.credentials:
+        if data["operation"] == "gemini_render" or (
+            data["operation"] == "llm_partner" and graph["4"]["inputs"].get("provider") == "gemini"
+        ):
+            if self.providers:
+                estimate["credential_source"] = self.providers.status()["gemini"]["source"]
+        elif data["operation"] == "llm_partner":
+            if self.providers:
+                estimate["credential_source"] = self.providers.status()["llm"]["source"]
+        elif self.credentials:
             estimate["credential_source"] = self.credentials.status()["source"]
         token = str(uuid.uuid4())
         quotes = getattr(self, "_quotes", {})
@@ -411,11 +800,15 @@ class Workspace:
         return {**estimate, "token": token}
 
     def run_reviewed(self, project, data):
-        fields = ("operation", "endpoint", "prompt", "seed", "stage", "stages", "input_stage",
-                  "reference_file", "recipe_id")
+        fields = ("operation", "endpoint", "prompt", "prompt_source", "seed", "stage", "stages", "input_stage",
+                  "reference_file", "recipe_id", "provider", "model", "system_role", "aspect_ratio",
+                  "low_threshold", "high_threshold", "upscale_model", "scale", "upscale_method", "width", "height")
         request = {field: data[field] for field in fields if field in data}
         token = data.get("quote_token")
-        if request["operation"] not in studio_cost.LOCAL_OPERATIONS:
+        skip_quote = request["operation"] in studio_cost.LOCAL_OPERATIONS or (
+            self._is_free_ollama(request) and not token
+        )
+        if not skip_quote:
             quote = getattr(self, "_quotes", {}).pop(token, None)
             if not quote or quote[0] <= monotonic() or quote[1] != project["id"]:
                 raise ValueError("Review a fresh cost estimate before submitting.")
@@ -439,41 +832,62 @@ class Workspace:
         if project["job"]:
             raise ValueError("Wait for the active stage to finish.")
         operation = data["operation"]
-        catalog = json.loads((ROOT / "catalog/fal_endpoint_catalog.json").read_text())
+        catalog = self._catalog()
         endpoint = data.get("endpoint")
-        studio_models.validate_model(operation, endpoint)
-        if operation not in studio_cost.LOCAL_OPERATIONS:
+        studio_models.validate_model(operation, endpoint, catalog)
+        if operation not in studio_cost.LOCAL_OPERATIONS and operation not in studio_models.DIRECT_OPERATIONS:
             role = "image-segmentation" if operation == "segment" else "image-upscale" if operation == "upscale" else None
-            category = {"video": "image-to-video", "mesh": "image-to-3d",
+            category = {"video": "image-to-video", "mesh": "image-to-3d", "pbr_text": "text-to-image",
                         **dict.fromkeys(TEXT_IMAGE_COUNTS, "text-to-image")}.get(operation, "image-to-image")
             allowed = catalog["roles"][role] if role else catalog["categories"][category]
-            if endpoint not in allowed:
+            if endpoint not in allowed and endpoint not in studio_models.MODELS.get(operation, {}):
                 raise ValueError("Choose an endpoint from the task's model list.")
         run_id = str(uuid.uuid4())
         context = self.run_context(project, data)
         graph = self.graph(context, data, run_id)
+        has_image_input = bool(data.get("input_stage") and data.get("input_stage") != "none")
         snapshot = {"id": run_id, "operation": operation, "request": data,
                     "base_file": "source.png" if operation in ("render_a", "render_b") else self.base_file(context),
                     "base_stage": None if operation in ("render_a", "render_b") else context.get("active_base"),
                     "recipe_id": data.get("recipe_id"),
                     "mask": context["mask"], "graph": graph, "created": datetime.now(timezone.utc).isoformat()}
-        if operation in TEXT_IMAGE_COUNTS:
+        if operation in (*TEXT_IMAGE_COUNTS, "pbr_text") or (operation in studio_models.DIRECT_OPERATIONS and not has_image_input):
             snapshot.update(base_file=None, base_stage=None, mask=None)
-        if operation in studio_media.MEDIA_RECIPES or operation in TEXT_IMAGE_COUNTS or operation == "sketch_render":
-            planned_uploads = int(operation not in TEXT_IMAGE_COUNTS)
+        if operation in studio_media.MEDIA_RECIPES or operation in (*TEXT_IMAGE_COUNTS, "pbr_text") or operation == "sketch_render":
+            planned_uploads = int(operation not in (*TEXT_IMAGE_COUNTS, "pbr_text"))
             if operation == "sketch_render" and "image_2" in graph["4"]["inputs"]:
                 planned_uploads += 1
             snapshot["usage"] = {"planned_provider_jobs": 1, "planned_image_uploads": planned_uploads,
                                  "estimated_cost_usd": (data.get("cost_estimate") or {}).get("usd"),
                                  "actual_cost_usd": None, "test_generation": False}
         write_json(self.path(project["id"]) / (run_id + ".json"), snapshot)
-        project["job"] = {"id": run_id, "operation": operation, "state": "submitting"}
+        project["job"] = {
+            "id": run_id,
+            "operation": operation,
+            "recipe_id": data.get("recipe_id"),
+            "endpoint": endpoint,
+            "started_at": _now_iso(),
+            "state": "submitting",
+        }
         scoped = False
         try:
-            if self.credentials and operation not in studio_cost.LOCAL_OPERATIONS:
-                scoped = self.credentials.bind(run_id)
-                if scoped:
-                    self.require_scoped_prompt_support()
+            if operation not in studio_cost.LOCAL_OPERATIONS:
+                if operation == "gemini_render" or (
+                    operation == "llm_partner" and graph["4"]["inputs"].get("provider") == "gemini"
+                ):
+                    if self.providers:
+                        scoped = self.providers.bind_gemini(run_id)
+                        if scoped:
+                            self.require_scoped_prompt_support()
+                elif operation == "llm_partner":
+                    if self.providers:
+                        scoped = self.providers.bind_llm(run_id)
+                        if scoped:
+                            self.require_scoped_prompt_support()
+                elif self.credentials:
+                    scoped = self.credentials.bind(run_id)
+                    if scoped:
+                        self.require_scoped_prompt_support()
             self.save(project)
             payload = {"prompt": graph, "extra_data": {"edit_workspace": snapshot}}
             if scoped:
@@ -484,7 +898,10 @@ class Workspace:
             project["job"].update(prompt_id=response["prompt_id"], state="running")
         except (ValueError, HTTPError):
             if scoped:
-                self.credentials.release(run_id)
+                if self.credentials:
+                    self.credentials.release(run_id)
+                if self.providers:
+                    self.providers.release_all(run_id)
             project["job"] = None
             self.save(project)
             raise
@@ -511,15 +928,33 @@ class Workspace:
                              if entry[3].get("edit_workspace", {}).get("id") == job["id"]), None)
             if not matching:
                 project["error"] = "Submission status is unknown. Check the ComfyUI queue before retrying."
+                project["updated_at"] = _now_iso()
                 self.save(project)
                 return project
             job.update(prompt_id=matching[1], state="running")
             self.save(project)
         history = self.api("/history/" + job["prompt_id"]).get(job["prompt_id"])
         if not history:
+            queue = self.api("/queue")
+            if isinstance(queue, dict):
+                active = queue.get("queue_running", []) + queue.get("queue_pending", [])
+                in_queue = any(isinstance(entry, (list, tuple)) and len(entry) > 1 and entry[1] == job["prompt_id"]
+                               for entry in active)
+                if in_queue:
+                    return project
+            if self.credentials:
+                self.credentials.release(job["id"])
+            if self.providers:
+                self.providers.release_all(job["id"])
+            project["job"] = None
+            project["error"] = "Previous run was interrupted (ComfyUI restarted or queue cleared). You can try again."
+            project["updated_at"] = _now_iso()
+            self.save(project)
             return project
         if self.credentials:
             self.credentials.release(job["id"])
+        if self.providers:
+            self.providers.release_all(job["id"])
         directory = self.path(project["id"])
         write_json(directory / (job["id"] + "-history.json"), history)
         try:
@@ -536,8 +971,42 @@ class Workspace:
             raw = json.dumps(outputs.get("10", {}))
             if "FAL API Error:" in raw:
                 raise ValueError(raw[:1200])
-            if job["operation"] in TEXT_IMAGE_COUNTS:
-                return self.save_text_images(project, outputs["9"]["images"])
+            if job["operation"] in (*TEXT_IMAGE_COUNTS, "pbr_text", "pbr_extract"):
+                map_types = None
+                meta_list = outputs.get("10", {}).get("text") or []
+                if meta_list and isinstance(meta_list[0], str) and meta_list[0].strip():
+                    try:
+                        parsed_meta = json.loads(meta_list[0])
+                        if isinstance(parsed_meta, dict) and isinstance(parsed_meta.get("map_types"), list):
+                            map_types = parsed_meta["map_types"]
+                    except (ValueError, TypeError):
+                        map_types = None
+                return self.save_text_images(project, outputs["9"]["images"], map_types=map_types)
+            if job["operation"] == "llm_partner":
+                raw_text = outputs.get("9", {}).get("text", [])
+                text_content = "\n".join(str(item) for item in raw_text) if isinstance(raw_text, list) else str(raw_text)
+                target = directory / (job["id"] + ".txt")
+                target.write_text(text_content, encoding="utf-8")
+                snapshot = json.loads((directory / (job["id"] + ".json")).read_text(encoding="utf-8"))
+                inputs4 = snapshot.get("graph", {}).get("4", {}).get("inputs", {})
+                endpoint = snapshot.get("request", {}).get("endpoint") or inputs4.get("model") or inputs4.get("provider")
+                stage = {
+                    "id": job["id"],
+                    "operation": "llm_partner",
+                    "media_type": "text",
+                    "file": target.name,
+                    "text": text_content,
+                    "prompt_id": job["prompt_id"],
+                    "recipe_id": snapshot.get("recipe_id"),
+                    "base_stage": snapshot.get("base_stage"),
+                    "endpoint": endpoint,
+                }
+                project["stages"].append(stage)
+                project.pop("error", None)
+                project["job"] = None
+                project["updated_at"] = _now_iso()
+                self.save(project)
+                return project
             item = outputs["9"]["images"][0]
             result_path = (self.output / item["subfolder"] / item["filename"]).resolve()
             result_path.relative_to(self.output)
@@ -548,7 +1017,8 @@ class Workspace:
             snapshot = json.loads((directory / (job["id"] + ".json")).read_text())
             stage["base_stage"] = snapshot.get("base_stage")
             stage["recipe_id"] = snapshot.get("recipe_id")
-            endpoint = snapshot.get("graph", {}).get("4", {}).get("inputs", {}).get("endpoint")
+            inputs4 = snapshot.get("graph", {}).get("4", {}).get("inputs", {})
+            endpoint = inputs4.get("endpoint") or inputs4.get("model") or snapshot.get("request", {}).get("endpoint")
             if endpoint:
                 stage["endpoint"] = endpoint
             if job["operation"] == "sketch_render" and snapshot["request"].get("reference_file"):
@@ -591,39 +1061,90 @@ class Workspace:
         except Exception as error:
             project["error"] = str(error)
         project["job"] = None
+        project["updated_at"] = _now_iso()
         self.save(project)
         return project
 
-    def save_text_images(self, project, images):
+    def export_comfy_graph(self, project, data):
+        directory = self.path(project["id"])
+        stage_id = data.get("stage_id")
+        if stage_id:
+            stage = next((s for s in project["stages"] if s["id"] == stage_id), None)
+            snapshot_id = stage.get("batch_id") if stage else None
+            if not snapshot_id:
+                if (directory / f"{stage_id}.json").is_file():
+                    snapshot_id = stage_id
+                elif re.fullmatch(r".+-[1-4]", str(stage_id)):
+                    candidate = str(stage_id).rsplit("-", 1)[0]
+                    if (directory / f"{candidate}.json").is_file():
+                        snapshot_id = candidate
+            if not snapshot_id or not (directory / f"{snapshot_id}.json").is_file():
+                raise ValueError("Saved workflow snapshot not found for this stage.")
+            snapshot = json.loads((directory / f"{snapshot_id}.json").read_text(encoding="utf-8"))
+            api_graph = snapshot["graph"]
+            title = data.get("title") or snapshot.get("operation", "Scratchpad Graph")
+            summary = data.get("summary") or f"Saved {snapshot.get('operation', 'stage')} workflow"
+        else:
+            context = self.run_context(project, data)
+            api_graph = self.graph(context, data, "glass-box-preview")
+            title = data.get("title") or data.get("operation", "Scratchpad Graph")
+            summary = data.get("summary") or f"Live {data.get('operation', 'recipe')} workflow"
+        gui_graph = studio_comfy_graph.api_graph_to_comfy_gui(api_graph, title=title, summary=summary)
+        return {
+            "title": title,
+            "graph": gui_graph,
+            "api_graph": api_graph,
+            "node_count": len(gui_graph["nodes"]),
+            "summary": summary,
+        }
+
+    def save_text_images(self, project, images, *, map_types=None):
         job = project["job"]
-        count = TEXT_IMAGE_COUNTS[job["operation"]]
-        if len(images) != count:
+        count = TEXT_IMAGE_COUNTS.get(job["operation"])
+        if count is not None and len(images) != count:
             raise ValueError(f"Expected {count} generated images, received {len(images)}.")
+        if not images:
+            raise ValueError("Expected generated images, received none.")
         directory = self.path(project["id"])
         snapshot = json.loads((directory / (job["id"] + ".json")).read_text())
         width, height = project["width"], project["height"]
         stages = []
         endpoint = snapshot.get("request", {}).get("endpoint")
-        for index, image in enumerate(images, 1):
+        is_pbr = job["operation"] in ("pbr_text", "pbr_extract")
+        for idx, image in enumerate(images):
+            index = idx + 1
             path = (self.output / image["subfolder"] / image["filename"]).resolve()
             path.relative_to(self.output)
             stage_id = f"{job['id']}-{index}"
             file = stage_id + ".png"
             with Image.open(path) as result:
-                if endpoint == studio_models.NANO_BANANA_3:
-                    valid_size = 768 <= min(result.size) and max(result.size) <= 1600
+                if is_pbr:
+                    stage_w, stage_h = result.size
+                    result.convert("RGB").save(directory / file)
                 else:
-                    valid_size = result.size == TEXT_IMAGE_SIZE
-                if not valid_size:
-                    raise ValueError("The generated image did not match the requested resolution.")
-                ImageOps.fit(result.convert("RGB"), (width, height), Image.Resampling.LANCZOS).save(directory / file)
-            stages.append({"id": stage_id, "file": file, "operation": job["operation"],
-                           "prompt_id": job["prompt_id"], "recipe_id": snapshot["recipe_id"],
-                           "endpoint": endpoint, "batch_id": job["id"], "variation": index,
-                           "width": width, "height": height})
+                    if endpoint in (studio_models.SCHNELL, studio_models.FLUX_DEV, studio_models.FLUX_KREA, studio_models.Z_IMAGE, studio_models.KREA_3):
+                        valid_size = result.size == TEXT_IMAGE_SIZE
+                    elif endpoint == studio_models.NANO_BANANA_3:
+                        valid_size = 768 <= min(result.size) and max(result.size) <= 1600
+                    else:
+                        valid_size = min(result.size) >= 256 and max(result.size) <= 4096
+                    if not valid_size:
+                        raise ValueError("The generated image did not match the requested resolution.")
+                    stage_w, stage_h = width, height
+                    ImageOps.fit(result.convert("RGB"), (width, height), Image.Resampling.LANCZOS).save(directory / file)
+            entry = {"id": stage_id, "file": file, "operation": job["operation"],
+                     "prompt_id": job["prompt_id"], "recipe_id": snapshot.get("recipe_id"),
+                     "endpoint": endpoint, "batch_id": job["id"], "variation": index,
+                     "width": stage_w, "height": stage_h}
+            if snapshot.get("base_stage") is not None:
+                entry["base_stage"] = snapshot["base_stage"]
+            if map_types and idx < len(map_types):
+                entry["map_type"] = map_types[idx]
+            stages.append(entry)
         project["stages"].extend(stages)
         project["job"] = None
         project.pop("error", None)
+        project["updated_at"] = _now_iso()
         self.save(project)
         return project
 
@@ -631,7 +1152,7 @@ class Workspace:
         job = project["job"]
         directory = self.path(project["id"])
         snapshot = json.loads((directory / (job["id"] + ".json")).read_text())
-        contract = studio_media.media_contract(snapshot["request"])
+        contract = studio_media.media_contract(snapshot["request"], self._catalog())
         arguments = snapshot.get("graph", {}).get("4", {}).get("inputs", {}).get("extra_arguments")
         if arguments:
             contract = {**contract, "arguments": json.loads(arguments)}
@@ -651,6 +1172,7 @@ class Workspace:
         except Exception as error:
             job["state"] = "save_failed"
             project["error"] = "Generation completed; local download needs retry. " + str(error)[:900]
+        project["updated_at"] = _now_iso()
         self.save(project)
         return project
 
