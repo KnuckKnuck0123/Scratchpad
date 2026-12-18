@@ -380,7 +380,7 @@ def test_find_uv_checks_comfy_desktop_v2_bundle_paths(tmp_path, monkeypatch):
     import install_studio
 
     monkeypatch.setattr(install_studio.sys, "platform", "darwin")
-    darwin_paths = [str(p) for p in install_studio._bundled_uv_paths()]
+    darwin_paths = [p.as_posix() for p in install_studio._bundled_uv_paths()]
     assert "/Applications/Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv" in darwin_paths
 
     fake_uv = tmp_path / "Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv"
@@ -398,3 +398,49 @@ def test_install_command_avoids_clt_popup_and_supports_comfy_desktop_v2():
     assert "Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv" in script
     assert "xcode-select -p" in script
     assert "install_studio.detect_comfy_root()" in script
+
+
+def test_desktop_v2_last_session_standalone_uv_and_windows_ps1_bundle(tmp_path, monkeypatch):
+    import install_studio
+    import build_scratchpad_beta
+    from zipfile import ZipFile
+
+    desktop_v2_dir = tmp_path / "Comfy Desktop"
+    desktop_v2_dir.mkdir()
+    parent_a = tmp_path / "ComfyOld"
+    (parent_a / "ComfyUI/custom_nodes").mkdir(parents=True)
+    parent_b = tmp_path / "ComfyActive"
+    (parent_b / "ComfyUI/custom_nodes").mkdir(parents=True)
+    (parent_b / "ComfyUI/main.py").write_text("", encoding="utf-8")
+    win_uv = parent_b / "standalone-env/uv.exe"
+    mac_uv = parent_b / "standalone-env/bin/uv"
+    win_uv.parent.mkdir(parents=True)
+    win_uv.write_text("", encoding="utf-8")
+    mac_uv.parent.mkdir(parents=True)
+    mac_uv.write_text("", encoding="utf-8")
+
+    inst_file = desktop_v2_dir / "installations.json"
+    inst_file.write_text(json.dumps([
+        {"id": "inst-old", "sourceId": "standalone", "status": "installed", "installPath": str(parent_a), "lastLaunchedAt": 500},
+        {"id": "inst-active", "sourceId": "standalone", "status": "installed", "installPath": str(parent_b), "lastLaunchedAt": 100},
+    ]), encoding="utf-8")
+    (desktop_v2_dir / "last-session.json").write_text(json.dumps({"installationId": "inst-active"}), encoding="utf-8")
+
+    monkeypatch.setattr(install_studio, "_desktop_config_paths", lambda: [inst_file])
+    assert install_studio.detect_comfy_root() == (parent_b / "ComfyUI").resolve()
+
+    installed = install_studio.install(parent_b)
+    assert installed == (parent_b / "ComfyUI").resolve()
+    assert (parent_b / "ComfyUI/custom_nodes/scratchpad/__init__.py").is_file()
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert Path(install_studio._find_uv(parent_b)) == win_uv.resolve()
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert Path(install_studio._find_uv(parent_b / "ComfyUI")) == mac_uv.resolve()
+
+    archive = tmp_path / "scratchpad-v2.zip"
+    build_scratchpad_beta.build(archive)
+    with ZipFile(archive) as bundle:
+        names = set(bundle.namelist())
+        assert {"tools/install_windows.ps1", "install.bat", "install.command"}.issubset(names)
+        assert (bundle.getinfo("install.command").external_attr >> 16) & 0o111 == 0o111

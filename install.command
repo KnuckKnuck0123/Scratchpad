@@ -92,9 +92,17 @@ echo "Using Python: $PY_EXE"
 echo "Installing dependencies (fal-client, certifi)..."
 
 UV_EXE=""
-if command -v uv >/dev/null 2>&1; then
+for candidate in \
+  "$(dirname "$COMFY_ROOT")/standalone-env/bin/uv" \
+  "$(dirname "$COMFY_ROOT")/standalone-env/uv"; do
+  if [[ -x "$candidate" ]]; then
+    UV_EXE="$candidate"
+    break
+  fi
+done
+if [[ -z "$UV_EXE" ]] && command -v uv >/dev/null 2>&1; then
   UV_EXE="$(command -v uv)"
-else
+elif [[ -z "$UV_EXE" ]]; then
   for candidate in \
     "/Applications/Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv" \
     "/Applications/Comfy Desktop.app/Contents/Resources/uv/macos/uv" \
@@ -116,7 +124,7 @@ else
 fi
 
 echo "Installing Scratchpad into $COMFY_ROOT/custom_nodes/scratchpad..."
-"$PY_EXE" ./tools/install_studio.py --comfy-root "$COMFY_ROOT"
+"$PY_EXE" ./tools/install_studio.py --comfy-root "$COMFY_ROOT" --verify
 
 echo
 echo "=================================================="

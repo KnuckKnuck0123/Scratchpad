@@ -15,6 +15,7 @@ def build(destination):
         "install.bat": "install.bat",
         "install.command": "install.command",
         "tools/install_studio.py": "tools/install_studio.py",
+        "tools/install_windows.ps1": "tools/install_windows.ps1",
         "requirements.txt": "requirements.txt",
     }
     for name in (ENTRYPOINT, *STUDIO_FILES):

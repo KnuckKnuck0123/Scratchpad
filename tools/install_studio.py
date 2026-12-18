@@ -24,7 +24,20 @@ STUDIO_FILES = (
 
 def is_valid_comfy_root(path):
     candidate = Path(path)
-    return (candidate / "main.py").is_file() or (candidate / "custom_nodes").is_dir()
+    try:
+        return (candidate / "main.py").is_file() or (candidate / "custom_nodes").is_dir()
+    except OSError:
+        return False
+
+
+def resolve_comfy_root(path):
+    candidate = Path(path).expanduser()
+    nested = candidate / "ComfyUI"
+    if is_valid_comfy_root(nested):
+        return nested.resolve()
+    if is_valid_comfy_root(candidate):
+        return candidate.resolve()
+    return None
 
 
 def _desktop_config_paths():
@@ -63,13 +76,25 @@ def _read_config_paths(config_path):
             return [Path(base).expanduser()]
         return []
     if isinstance(data, list):
+        active_id = None
+        last_session = config_path.parent / "last-session.json"
+        try:
+            if last_session.is_file():
+                session_data = json.loads(last_session.read_text(encoding="utf-8"))
+                if isinstance(session_data, dict):
+                    active_id = session_data.get("installationId")
+        except (OSError, ValueError):
+            pass
         entries = [
             entry for entry in data
             if isinstance(entry, dict)
             and entry.get("sourceId") != "cloud"
             and entry.get("status", "installed") == "installed"
         ]
-        entries.sort(key=lambda entry: entry.get("lastLaunchedAt") or 0, reverse=True)
+        entries.sort(
+            key=lambda entry: (entry.get("id") == active_id, entry.get("lastLaunchedAt") or 0),
+            reverse=True,
+        )
         paths = []
         for entry in entries:
             adopted = entry.get("adoptedBaseDir")
@@ -93,24 +118,27 @@ def detect_comfy_root():
     for cfg in _desktop_config_paths():
         candidates.extend(_read_config_paths(cfg))
     candidates.extend([
+        Path.home() / "Documents/ComfyUI-Installs/Comfy",
         Path.home() / "Documents/ComfyUI",
         Path.home() / "ComfyUI",
     ])
     if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
         candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Programs/@comfyorgcomfyui-electron/resources/ComfyUI")
     for candidate in candidates:
-        if is_valid_comfy_root(candidate):
-            return candidate.resolve()
+        resolved = resolve_comfy_root(candidate)
+        if resolved is not None:
+            return resolved
     return None
 
 
 def detect_python(comfy_root):
-    root = Path(comfy_root).expanduser().resolve()
+    root = resolve_comfy_root(comfy_root) or Path(comfy_root).expanduser().resolve()
     if sys.platform == "win32":
         candidates = (
             root / ".venv/Scripts/python.exe",
             root.parent / ".venv/Scripts/python.exe",
             root.parent / "python_embeded/python.exe",
+            root.parent / "standalone-env/python.exe",
         )
     else:
         candidates = (
@@ -120,8 +148,11 @@ def detect_python(comfy_root):
             root.parent / ".venv/bin/python3",
         )
     for candidate in candidates:
-        if candidate.is_file():
-            return candidate
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            pass
     return None
 
 
@@ -145,18 +176,33 @@ def _bundled_uv_paths():
     return []
 
 
-def _find_uv():
+def _find_uv(comfy_root=None):
+    if comfy_root is not None:
+        root = resolve_comfy_root(comfy_root) or Path(comfy_root).expanduser().resolve()
+        if sys.platform == "win32":
+            local_uvs = (root.parent / "standalone-env/uv.exe", root / "standalone-env/uv.exe")
+        else:
+            local_uvs = (root.parent / "standalone-env/bin/uv", root.parent / "standalone-env/uv")
+        for bundled in local_uvs:
+            try:
+                if bundled.is_file():
+                    return str(bundled)
+            except OSError:
+                pass
     found = shutil.which("uv")
     if found:
         return found
     for bundled in _bundled_uv_paths():
-        if bundled.is_file():
-            return str(bundled)
+        try:
+            if bundled.is_file():
+                return str(bundled)
+        except OSError:
+            pass
     return None
 
 
-def install_dependencies(python_exe, requirements=ROOT / "requirements.txt"):
-    uv = _find_uv()
+def install_dependencies(python_exe, requirements=ROOT / "requirements.txt", comfy_root=None):
+    uv = _find_uv(comfy_root=comfy_root)
     if uv:
         cmd = [uv, "pip", "install", "--python", str(python_exe), "-r", str(requirements)]
     else:
@@ -165,13 +211,16 @@ def install_dependencies(python_exe, requirements=ROOT / "requirements.txt"):
 
 
 def install(comfy_root):
-    comfy_root = Path(comfy_root).expanduser().resolve()
-    if not is_valid_comfy_root(comfy_root):
+    resolved = resolve_comfy_root(comfy_root)
+    if resolved is None:
         raise ValueError("Choose the ComfyUI directory containing main.py or custom_nodes.")
-    extension = comfy_root / "custom_nodes/scratchpad"
-    legacy = comfy_root / "custom_nodes/grw-edit-studio"
+    extension = resolved / "custom_nodes/scratchpad"
+    legacy = resolved / "custom_nodes/grw-edit-studio"
     if legacy.is_dir() and not legacy.is_symlink():
         shutil.rmtree(legacy)
+    if extension.exists() and extension.resolve() == ROOT.resolve():
+        print(f"Scratchpad is already installed at {extension}. Restart ComfyUI Desktop.")
+        return resolved
     package = extension / "studio"
     extension.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / ENTRYPOINT, extension / "__init__.py")
@@ -180,20 +229,38 @@ def install(comfy_root):
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, destination)
     print(f"Scratchpad installed at {extension}. Restart ComfyUI Desktop.")
+    return resolved
+
+
+def verify_install(comfy_root, python_exe):
+    resolved = resolve_comfy_root(comfy_root) or Path(comfy_root).expanduser().resolve()
+    extension = resolved / "custom_nodes/scratchpad"
+    studio = extension / "studio"
+    tools_dir = studio / "tools" if (studio / "tools").is_dir() else extension / "tools"
+    code = (
+        "import sys; "
+        f"sys.path.insert(0, {repr(str(tools_dir))}); "
+        "import fal_client, certifi, studio_credentials, edit_workspace; "
+        "print('Verified Scratchpad modules:', studio_credentials.FalCredentials().store.supported)"
+    )
+    subprocess.run([str(python_exe), "-c", code], check=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--comfy-root", type=Path, default=None, help="ComfyUI directory (auto-detected if omitted)")
     parser.add_argument("--install-deps", action="store_true", help="Install requirements.txt into ComfyUI Python first")
+    parser.add_argument("--verify", action="store_true", help="Verify installed Python modules can be imported cleanly")
     args = parser.parse_args()
-    target = args.comfy_root or detect_comfy_root()
+    target = resolve_comfy_root(args.comfy_root) if args.comfy_root else detect_comfy_root()
     if target is None:
         raise SystemExit(
             "Could not auto-detect your ComfyUI directory. Pass --comfy-root <path-to-ComfyUI> "
             "(containing main.py or custom_nodes)."
         )
+    py = detect_python(target) or Path(sys.executable)
     if args.install_deps:
-        py = detect_python(target) or Path(sys.executable)
-        install_dependencies(py)
-    install(target)
+        install_dependencies(py, comfy_root=target)
+    installed_root = install(target)
+    if args.verify:
+        verify_install(installed_root, py)
