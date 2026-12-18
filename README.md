@@ -15,10 +15,10 @@
 </div>
 
 <p align="center">
-  <img src="docs/img/scratchpad-promo.gif" alt="Scratchpad Launch Reel — Bring Your Own API Key: Retro Robot Toy, Pickle Planet Chair Branching & 3D, and Miniature Ramen Lightbulb" width="100%">
+  <img src="docs/img/scratchpad-promo.gif" alt="Scratchpad Launch Reel — Bring Your Own API Key: Retro Robot Toy, Pickle Planet Chair Branching & 3D, and Reference + Prompt Translucent Retro Camera" width="100%">
 </p>
 <p align="center">
-  <em>Start with a sketch → Branch into anything → Bring it to life with native audio. Retro Robot Toy, Pickle Planet Lounge Chair (multi-model branching + 3D GLB), and a Miniature Ramen Lightbulb — powered by your own API key and openable in ComfyUI in one click.</em>
+  <em>Start with a sketch → Branch into anything → Reference + Prompt → Bring it to life with native audio. Retro Robot Toy, Pickle Planet Lounge Chair (multi-model branching + 3D GLB), and a frosted translucent Retro Compact Camera — powered by your own API key and openable in ComfyUI in one click.</em>
 </p>
 
 ---
