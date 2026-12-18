@@ -15,10 +15,10 @@
 </div>
 
 <p align="center">
-  <img src="docs/img/scratchpad-promo.gif" alt="Scratchpad Promo Reel — Retro Robot Toy & Modern Pavilion Sketch-to-Render + Meta Muse Video 2" width="100%">
+  <img src="docs/img/scratchpad-promo.gif" alt="Scratchpad Promo Reel — Retro Robot Toy, Live Canvas Demo & Miniature Ramen Lightbulb with Meta Muse Video 2" width="100%">
 </p>
 <p align="center">
-  <em>Sketch → Render → Video with native audio: Retro Robot Toy &amp; Modern Pavilion generated end-to-end with FLUX 3.1, Nano Banana 3, and Meta Muse Video 2 — inspectable or exportable to a native ComfyUI graph in one click.</em>
+  <em>Sketch → Live Canvas → Video with native audio: Retro Robot Toy, Scratchpad's node graph &amp; 3D GLB viewer, and a Miniature Ramen Shop inside an Edison lightbulb — generated end-to-end with FLUX 3.1 and Meta Muse Video 2.</em>
 </p>
 
 ---
