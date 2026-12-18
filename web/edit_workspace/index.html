@@ -80,6 +80,7 @@
 <main id="viewport" aria-label="Workflow canvas" tabindex="0" hidden>
   <div id="status-toast" class="status-toast" role="status" hidden></div>
   <div id="canvas-drop-overlay" class="canvas-drop-overlay" hidden><span>Drop image to attach as style reference or spawn Image Edit node</span></div>
+  <div id="quick-spawn-menu" class="quick-spawn-menu" role="menu" aria-label="Quick spawn node" hidden></div>
   <div id="board">
     <svg id="connections" aria-hidden="true"></svg>
     <section class="node source-node" id="source-card" data-node="source">
@@ -164,6 +165,7 @@
     <button id="tidy-canvas" type="button" title="Auto-layout cards">Tidy</button>
     <button id="toolbar-fanout" type="button" title="Compare multiple models side-by-side">Fan Out</button>
     <button id="toolbar-run-all" type="button" class="primary-btn" hidden title="Run all ready cards with one combined cost review">Run All</button>
+    <button id="toggle-studio-mode" type="button" aria-pressed="true" title="Toggle Studio Mode (media-first folded cards)">Studio</button>
     <select id="jump-to" class="pill-jump" aria-label="Focus a card"><option value="">Focus…</option></select>
   </div>
 </main>

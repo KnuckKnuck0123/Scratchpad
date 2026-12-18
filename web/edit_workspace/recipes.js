@@ -310,6 +310,13 @@ async function addRecipe(definition, inputStage = null, customPosition = null) {
   project.canvas.recipes.push(item);
   $("recipes-dialog").close();
   render();
+  const spawnedCard = document.getElementById(item.id);
+  if (spawnedCard) {
+    spawnedCard.classList.add("just-spawned");
+    const clearAnim = () => spawnedCard.classList.remove("just-spawned");
+    spawnedCard.addEventListener("animationend", clearAnim, { once: true });
+    setTimeout(clearAnim, 420);
+  }
   if (!customPosition) focusRecipe(item.id);
   await saveCanvas();
   return item;
@@ -754,8 +761,73 @@ function makeRecipeCard(item, definition) {
       else if (parts?.beforeStage) openLightbox(parts.beforeStage);
     };
   }
-  const video = element("video", undefined, "preview"); video.controls = true; video.preload = "none"; video.hidden = true;
+  const video = element("video", undefined, "preview");
+  video.loop = true;
+  video.muted = true;
+  video.playsInline = true;
+  video.controls = false;
+  video.preload = "metadata";
+  video.hidden = true;
   video.setAttribute("aria-label", definition.title + " video result");
+
+  const videoOverlay = element("div", undefined, "video-overlay-controls");
+  videoOverlay.hidden = true;
+  videoOverlay.onpointerdown = (event) => event.stopPropagation();
+  const videoPlayBtn = element("button", undefined, "video-ctrl-btn video-play-btn");
+  videoPlayBtn.type = "button";
+  videoPlayBtn.title = "Play / pause video";
+  videoPlayBtn.setAttribute("aria-label", "Play or pause " + definition.title + " video");
+  const syncVideoButtons = () => {
+    const playing = !video.paused && !video.ended;
+    videoPlayBtn.classList.toggle("is-playing", playing);
+    setButtonContent(videoPlayBtn, playing ? "pause" : "play", playing ? "LIVE" : "PLAY", 11);
+    videoAudioBtn.classList.toggle("is-unmuted", !video.muted);
+    setButtonContent(videoAudioBtn, video.muted ? "mute" : "volume", "", 12);
+  };
+  const videoAudioBtn = element("button", undefined, "video-ctrl-btn video-audio-btn");
+  videoAudioBtn.type = "button";
+  videoAudioBtn.title = "Toggle video audio";
+  videoAudioBtn.setAttribute("aria-label", "Toggle video audio");
+  setButtonContent(videoPlayBtn, "play", "PLAY", 11);
+  setButtonContent(videoAudioBtn, "mute", "", 12);
+  videoPlayBtn.onclick = (event) => {
+    event.stopPropagation();
+    if (video.paused) {
+      video.dataset.pinned = "1";
+      video.play().catch(() => {});
+    } else {
+      video.dataset.pinned = "";
+      video.pause();
+    }
+    syncVideoButtons();
+  };
+  videoAudioBtn.onclick = (event) => {
+    event.stopPropagation();
+    video.muted = !video.muted;
+    if (!video.muted) {
+      video.dataset.pinned = "1";
+      if (video.paused) video.play().catch(() => {});
+    }
+    syncVideoButtons();
+  };
+  video.addEventListener("play", syncVideoButtons);
+  video.addEventListener("pause", syncVideoButtons);
+  video.addEventListener("volumechange", syncVideoButtons);
+  videoOverlay.append(videoPlayBtn, videoAudioBtn);
+
+  card.addEventListener("pointerenter", () => {
+    if (!video.hidden && video.paused) {
+      video.play().catch(() => {});
+    }
+  });
+  card.addEventListener("pointerleave", () => {
+    if (!video.hidden && video.dataset.pinned !== "1" && !video.paused) {
+      video.pause();
+    }
+  });
+
+  const mediaCaptionBar = element("div", undefined, "media-caption-bar");
+  mediaCaptionBar.hidden = true;
 
   const body = element("div", undefined, "node-body");
 
@@ -949,7 +1021,7 @@ function makeRecipeCard(item, definition) {
 
   const nodeMedia = element("div", undefined, "node-media");
   if (sketchComparison) nodeMedia.append(sketchComparison);
-  nodeMedia.append(image, video, emptyBox);
+  nodeMedia.append(image, video, videoOverlay, mediaCaptionBar, emptyBox);
 
   const runningOverlay = element("div", undefined, "running-overlay");
   runningOverlay.hidden = true;
@@ -977,7 +1049,8 @@ function makeRecipeCard(item, definition) {
 
   recipeNodes.set(item.id, {
     item, definition, model, modelPill, modelPillLabel, card, nodeMedia, runningOverlay, runningOverlayText,
-    versionBar, prevVerBtn, verLabel, nextVerBtn, image, video, emptyBox,
+    versionBar, prevVerBtn, verLabel, nextVerBtn, image, video, videoOverlay, videoPlayBtn, videoAudioBtn,
+    syncVideoButtons, mediaCaptionBar, emptyBox,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
     sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
     inspectMesh, inspectBtn, duplicateBtn, quickSyncBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
@@ -1146,10 +1219,38 @@ function renderRecipeCards() {
     }
 
     parts.video.hidden = stage?.media_type !== "video";
+    if (parts.videoOverlay) parts.videoOverlay.hidden = stage?.media_type !== "video";
     if (stage?.media_type === "video") {
       const url = new URL(media(stage.file), location.href).href;
       if (parts.video.src !== url) parts.video.src = url;
       parts.video.poster = media(stage.preview_file || "source.png");
+      if (parts.syncVideoButtons) parts.syncVideoButtons();
+    } else if (parts.video.dataset.pinned) {
+      parts.video.dataset.pinned = "";
+      if (!parts.video.paused) parts.video.pause();
+    }
+
+    const hasMedia = !!(showImage && stage) || !parts.video.hidden || !!(parts.sketch && stage) || hasVariations;
+    parts.card.classList.toggle("has-media", hasMedia);
+    if (parts.mediaCaptionBar) {
+      if (hasMedia && stage && !hasVariations) {
+        const ep = stage.endpoint || item.endpoint || definition.endpoint || "";
+        const shortModel = ep && typeof modelDisplayName === "function"
+          ? modelDisplayName(definition.operation, ep)
+          : (definition.title || "");
+        const tag = stage.media_type === "video"
+          ? "VIDEO"
+          : stage.media_type === "mesh"
+            ? "3D GLB"
+            : (stage.width && stage.height ? stage.width + "×" + stage.height : "");
+        parts.mediaCaptionBar.replaceChildren(
+          element("span", shortModel, "media-caption-model"),
+          element("span", tag, "media-caption-tag")
+        );
+        parts.mediaCaptionBar.hidden = false;
+      } else {
+        parts.mediaCaptionBar.hidden = true;
+      }
     }
 
     parts.emptyBox.hidden = !!parts.sketch || showImage || !parts.video.hidden || hasVariations || (isTextMedia && !!stage);
@@ -1322,6 +1423,8 @@ function appendRecipeWire(from, to, meta) {
   path.setAttribute("d", `M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`);
   path.classList.add("active", "recipe-wire");
   if (meta.linkKind === "prompt_source") path.classList.add("prompt-wire");
+  path.dataset.fromNode = from.dataset.node || from.id || "";
+  path.dataset.toNode = to.dataset.node || to.id || "";
   path.dataset.toRecipe = meta.toRecipe;
   path.dataset.linkKind = meta.linkKind;
   if (meta.inputIndex !== undefined) path.dataset.inputIndex = String(meta.inputIndex);

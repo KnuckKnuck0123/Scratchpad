@@ -184,6 +184,27 @@
       { tag: "path", d: "m17 8-5-5-5 5" },
       { tag: "path", d: "M12 3v12" },
     ],
+    play: [
+      { tag: "polygon", points: "6 4 20 12 6 20 6 4", fill: "currentColor", stroke: "currentColor" },
+    ],
+    pause: [
+      { tag: "rect", x: 6, y: 4, width: 4, height: 16, rx: 1, fill: "currentColor" },
+      { tag: "rect", x: 14, y: 4, width: 4, height: 16, rx: 1, fill: "currentColor" },
+    ],
+    volume: [
+      { tag: "polygon", points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5" },
+      { tag: "path", d: "M15.54 8.46a5 5 0 0 1 0 7.07" },
+      { tag: "path", d: "M19.07 4.93a10 10 0 0 1 0 14.14" },
+    ],
+    mute: [
+      { tag: "polygon", points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5" },
+      { tag: "line", x1: 22, y1: 9, x2: 16, y2: 15 },
+      { tag: "line", x1: 16, y1: 9, x2: 22, y2: 15 },
+    ],
+    eye: [
+      { tag: "path", d: "M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" },
+      { tag: "circle", cx: 12, cy: 12, r: 3 },
+    ],
   };
 
   function uiIcon(name, size = 14) {

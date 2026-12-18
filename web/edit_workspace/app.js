@@ -62,6 +62,9 @@ let toastTimer;
 let currentEditId = null;
 let inspectedRecipeId = null;
 let selectedCardId = null;
+let studioMode = (() => {
+  try { return localStorage.getItem("scratchpad_studio_mode") !== "false"; } catch { return true; }
+})();
 let spaceDown = false;
 let lightboxState = null;
 let view = { x: 32, y: 32, zoom: 0.75 };
@@ -69,12 +72,31 @@ let allProjectsCache = [];
 let trashedProjectsCache = [];
 let activeHubTab = "saved";
 
+function applyStudioMode() {
+  document.body.classList.toggle("studio-mode", !!studioMode);
+  const btn = $("toggle-studio-mode");
+  if (btn) {
+    btn.setAttribute("aria-pressed", String(!!studioMode));
+    btn.title = studioMode
+      ? "Studio Mode on: media-first folded cards (click to show all controls)"
+      : "Full Mode on: all card controls visible (click for media-first Studio Mode)";
+    const label = studioMode ? "Studio" : "Full";
+    if (typeof uiIcon === "function") btn.replaceChildren(uiIcon("eye", 14), document.createTextNode(label));
+    else btn.textContent = label;
+  }
+}
+
 function selectCard(id) {
+  const prev = selectedCardId;
   selectedCardId = id || null;
   document.querySelectorAll(".node.selected").forEach((node) => node.classList.remove("selected"));
   if (selectedCardId) {
     const el = document.getElementById(selectedCardId) || (nodeIds[selectedCardId] && $(nodeIds[selectedCardId]));
     if (el) el.classList.add("selected");
+  }
+  if (typeof window.syncWireHighlights === "function") window.syncWireHighlights();
+  if (studioMode && prev !== selectedCardId && typeof arrange === "function") {
+    requestAnimationFrame(() => arrange());
   }
 }
 
@@ -115,6 +137,7 @@ function hydrateStaticIcons() {
   if (typeof window.updateSettingsKeyIndicator === "function" && typeof providerSettingsCache !== "undefined") {
     window.updateSettingsKeyIndicator(providerSettingsCache);
   }
+  applyStudioMode();
 }
 
 function setEngineOnline(online) {
@@ -261,6 +284,7 @@ window.updateLiveRunningUI = () => {
       }
     }
   }
+  if (typeof window.syncWireHighlights === "function") window.syncWireHighlights();
 };
 
 function fail(error) {
@@ -423,14 +447,17 @@ function render() {
   $("source-preview").width = project.width;
   $("source-preview").height = project.height;
   preview("source-preview", "source.png", "source-empty");
+  $(nodeIds.source)?.classList.toggle("has-media", !$("source-preview").hidden);
   for (const slot of ["a", "b"]) {
     const stage = latest("render_" + slot);
     preview("preview-" + slot, stage?.file, "empty-" + slot);
     const picked = !!stage && project.active_base === stage.id;
     $(nodeIds[slot]).classList.toggle("picked", picked);
+    $(nodeIds[slot]).classList.toggle("has-media", !!stage?.file);
     $("badge-" + slot).textContent = picked ? "PICKED" : "";
   }
   preview("selected-preview", baseFile());
+  $(nodeIds.selected)?.classList.toggle("has-media", !$("selected-preview").hidden);
   const selected = project.stages.find((stage) => stage.id === project.active_base);
   $("selected-label").textContent = selected ? stageLabel(selected) : "Original source";
   $("mask-info").textContent = project.mask === "mask.png" ? "No selection saved." : "Saved selection · " + project.mask;
@@ -439,6 +466,7 @@ function render() {
   $("edit-comparison").hidden = !edited;
   $("empty-edit").hidden = !!edited;
   $("slider-label").hidden = !edited;
+  $(nodeIds.edit)?.classList.toggle("has-media", !!edited);
   if (edited) {
     $("edit-before").src = media(baseFile());
     $("edit-after").src = media(edited.file);
@@ -454,6 +482,7 @@ function render() {
   const output = project.stages.filter((stage) =>
     ["export", "upscale"].includes(stage.operation) && (stage.base_stage || null) === project.active_base).at(-1);
   preview("export-preview", output?.file);
+  $(nodeIds.export)?.classList.toggle("has-media", !!output?.file);
   $("download").hidden = !output;
   if (output) {
     $("download").href = media(output.file);
@@ -821,6 +850,8 @@ function arrange() {
       const middle = (x1 + x2) / 2;
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", "M " + x1 + " " + y1 + " C " + middle + " " + y1 + ", " + middle + " " + y2 + ", " + x2 + " " + y2);
+      path.dataset.fromNode = from;
+      path.dataset.toNode = to;
       if (project && ((from === "a" && latest("render_a")?.id === project.active_base) ||
           (from === "b" && latest("render_b")?.id === project.active_base) || from === "selected" || from === "edit")) path.classList.add("active");
       $("connections").append(path);
@@ -828,9 +859,11 @@ function arrange() {
   }
   recipeConnections();
   if (typeof syncSelectedWireClass === "function") syncSelectedWireClass();
+  if (typeof window.syncWireHighlights === "function") window.syncWireHighlights();
 }
 
 function zoomAt(zoom, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
+  if (typeof window.closeQuickSpawnMenu === "function") window.closeQuickSpawnMenu();
   const next = Math.max(0.25, Math.min(1.6, zoom));
   view.x = x - (x - view.x) * next / view.zoom;
   view.y = y - (y - view.y) * next / view.zoom;
@@ -857,7 +890,8 @@ viewport.onpointerdown = (event) => {
     startWireDrag(event, portOut);
     return;
   }
-  if (event.target.closest(".inspector,.canvas-pill,.status-toast")) return;
+  if (event.target.closest(".inspector,.canvas-pill,.status-toast,.quick-spawn-menu")) return;
+  if (typeof window.closeQuickSpawnMenu === "function") window.closeQuickSpawnMenu();
   const hitNode = event.target.closest(".node");
   if (hitNode) selectCard(hitNode.dataset.node);
   const title = event.target.closest(".node-title");
@@ -879,9 +913,14 @@ viewport.onpointerdown = (event) => {
 };
 viewport.addEventListener("dblclick", (event) => {
   if (!project || project.job) return;
-  if (event.target.closest(".node,.inspector,.canvas-pill,.status-toast,#connections path")) return;
+  if (event.target.closest(".node,.inspector,.canvas-pill,.status-toast,.quick-spawn-menu,#connections path")) return;
   if (typeof clientToBoard === "function") {
-    openRecipeLibrary(null, clientToBoard(event.clientX, event.clientY));
+    const boardPos = clientToBoard(event.clientX, event.clientY);
+    if (typeof window.openQuickSpawnMenu === "function") {
+      window.openQuickSpawnMenu(null, boardPos, event.clientX, event.clientY);
+    } else {
+      openRecipeLibrary(null, boardPos);
+    }
   }
 });
 viewport.addEventListener("dragover", (event) => {
@@ -2032,6 +2071,15 @@ if ($("toolbar-run-all")) {
     if (!entries.length) return;
     await window.submitBatchRun(entries, { autoCompareRecipeId });
   });
+}
+if ($("toggle-studio-mode")) {
+  $("toggle-studio-mode").onclick = () => {
+    studioMode = !studioMode;
+    try { localStorage.setItem("scratchpad_studio_mode", String(studioMode)); } catch {}
+    applyStudioMode();
+    arrange();
+    showStatus(studioMode ? "Studio Mode · media-first cards" : "Full Mode · all card controls visible");
+  };
 }
 document.querySelectorAll("[data-open-comfy]").forEach((button) => {
   button.onclick = guarded(async () => {

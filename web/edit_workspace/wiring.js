@@ -4,6 +4,124 @@ let canvasUndoStack = [];
 let canvasRedoStack = [];
 let selectedWire = null;
 let wireDrag = null;
+let lastHoverWireKey = null;
+
+window.syncWireHighlights = function syncWireHighlights(hoverNodeKey) {
+  if (hoverNodeKey !== undefined) lastHoverWireKey = hoverNodeKey || null;
+  const activeKey = lastHoverWireKey || (typeof selectedCardId !== "undefined" ? selectedCardId : null);
+  let runningKey = typeof activeRunningCardId === "function" ? activeRunningCardId() : null;
+  if (runningKey) {
+    const runEl = document.getElementById(runningKey);
+    if (runEl?.dataset?.node) runningKey = runEl.dataset.node;
+  }
+  const paths = document.querySelectorAll("#connections path");
+  for (const path of paths) {
+    const fromKey = path.dataset.fromNode || "";
+    const toKey = path.dataset.toNode || "";
+    const isConnected = !!activeKey && (fromKey === activeKey || toKey === activeKey);
+    const isRunning = !!runningKey && toKey === runningKey;
+    path.classList.toggle("wire-connected", isConnected);
+    path.classList.toggle("wire-running", isRunning);
+  }
+};
+
+window.closeQuickSpawnMenu = function closeQuickSpawnMenu() {
+  const menu = $("quick-spawn-menu");
+  if (menu) menu.hidden = true;
+};
+
+window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, clientX, clientY) {
+  const menu = $("quick-spawn-menu");
+  if (!menu || !project || !Array.isArray(recipeDefinitions) || !recipeDefinitions.length) {
+    if (typeof openRecipeLibrary === "function") openRecipeLibrary(stageObj, dropBoardPos);
+    return;
+  }
+  const isTextLink = stageObj?.media_type === "text";
+  const sourceLabel = isTextLink
+    ? "Prompt"
+    : !stageObj
+      ? ""
+      : stageObj.id === "source"
+        ? "Source"
+        : (typeof stageLabel === "function" ? stageLabel(stageObj) : "Output");
+
+  const specs = isTextLink
+    ? [
+        { label: "Generate Image", id: "text-image", op: "text_image", dot: "dot-visualize" },
+        { label: "Sketch to Render", id: "sketch-render", op: "sketch_render", dot: "dot-visualize" },
+        { label: "Image Edit", id: "image-edit", op: "render", dot: "dot-edit" },
+        { label: "Muse Video 2 (Audio)", op: "video", endpoint: "meta/muse-video-2/image-to-video", dot: "dot-media" },
+      ]
+    : [
+        { label: "Sketch to Render", op: "sketch_render", dot: "dot-visualize" },
+        { label: "Image Edit", id: "image-edit", op: "render", dot: "dot-edit" },
+        { label: "Muse Video 2 (Audio)", op: "video", endpoint: "meta/muse-video-2/image-to-video", dot: "dot-media" },
+        { label: "Image to 3D", op: "mesh", dot: "dot-media" },
+        { label: "Depth Map", op: "depth", dot: "dot-free" },
+        { label: "Extract PBR Maps", op: "pbr_extract", dot: "dot-free" },
+        { label: "Compare Models", op: "compare", dot: "dot-free" },
+        { label: "Upscale 2×", op: "upscale", dot: "dot-visualize" },
+      ];
+
+  menu.replaceChildren();
+  const header = document.createElement("div");
+  header.className = "quick-spawn-header";
+  header.textContent = sourceLabel ? "Branch from " + sourceLabel : "Spawn Node";
+  menu.append(header);
+
+  const grid = document.createElement("div");
+  grid.className = "quick-spawn-grid";
+  for (const spec of specs) {
+    const def = spec.id
+      ? recipeDefinitions.find(r => r.id === spec.id)
+      : (recipeDefinitions.find(r => r.operation === spec.op && !r.advanced) ||
+         recipeDefinitions.find(r => r.operation === spec.op));
+    if (!def) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "quick-spawn-item";
+    btn.setAttribute("role", "menuitem");
+    const dot = document.createElement("span");
+    dot.className = "node-dot " + (spec.dot || "dot-visualize");
+    dot.setAttribute("aria-hidden", "true");
+    const txt = document.createElement("span");
+    txt.textContent = spec.label;
+    btn.append(dot, txt);
+    btn.onclick = guarded(async (event) => {
+      event.stopPropagation();
+      window.closeQuickSpawnMenu();
+      const created = await addRecipe(def, stageObj, dropBoardPos);
+      if (created && spec.endpoint) {
+        created.endpoint = spec.endpoint;
+        renderRecipeCards();
+        await saveCanvas();
+      }
+      if (created && typeof selectCard === "function") selectCard(created.id);
+    });
+    grid.append(btn);
+  }
+  menu.append(grid);
+
+  const allBtn = document.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "quick-spawn-all";
+  allBtn.textContent = "All nodes…";
+  allBtn.onclick = (event) => {
+    event.stopPropagation();
+    window.closeQuickSpawnMenu();
+    openRecipeLibrary(stageObj, dropBoardPos);
+  };
+  menu.append(allBtn);
+
+  menu.hidden = false;
+  const vpRect = viewport.getBoundingClientRect();
+  const menuW = menu.offsetWidth || 304;
+  const menuH = menu.offsetHeight || 228;
+  const x = Math.max(12, Math.min(vpRect.width - menuW - 12, clientX - vpRect.left));
+  const y = Math.max(12, Math.min(vpRect.height - menuH - 76, clientY - vpRect.top));
+  menu.style.left = x + "px";
+  menu.style.top = y + "px";
+};
 
 function clientToBoard(clientX, clientY) {
   const rect = viewport.getBoundingClientRect();
@@ -317,7 +435,11 @@ function finishWireDrag(event) {
     } else {
       stageObj = { id: resolved.ref, recipe_id: drag.fromKey, width: project.width, height: project.height };
     }
-    openRecipeLibrary(stageObj, dropPos);
+    if (typeof window.openQuickSpawnMenu === "function") {
+      window.openQuickSpawnMenu(stageObj, dropPos, event.clientX, event.clientY);
+    } else {
+      openRecipeLibrary(stageObj, dropPos);
+    }
   }
   return true;
 }
@@ -428,7 +550,24 @@ if ($("canvas-undo")) $("canvas-undo").onclick = guarded(undoCanvas);
 if ($("canvas-redo")) $("canvas-redo").onclick = guarded(redoCanvas);
 if ($("tidy-canvas")) $("tidy-canvas").onclick = guarded(tidyCanvas);
 
+const boardElForWireHover = $("board");
+if (boardElForWireHover) {
+  boardElForWireHover.addEventListener("pointerover", (event) => {
+    if (wireDrag) return;
+    const node = event.target.closest(".node");
+    window.syncWireHighlights(node?.dataset?.node || null);
+  });
+  boardElForWireHover.addEventListener("pointerout", (event) => {
+    if (wireDrag) return;
+    const related = event.relatedTarget?.closest?.(".node");
+    window.syncWireHighlights(related?.dataset?.node || null);
+  });
+}
+
 window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    window.closeQuickSpawnMenu();
+  }
   if (!$("scratchpad").hidden || document.querySelector("dialog[open]")) return;
   const active = document.activeElement;
   if (active && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable)) return;
