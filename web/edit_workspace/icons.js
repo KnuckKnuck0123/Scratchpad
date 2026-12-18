@@ -205,6 +205,20 @@
       { tag: "path", d: "M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" },
       { tag: "circle", cx: 12, cy: 12, r: 3 },
     ],
+    sun: [
+      { tag: "circle", cx: 12, cy: 12, r: 4 },
+      { tag: "path", d: "M12 2v2" },
+      { tag: "path", d: "M12 20v2" },
+      { tag: "path", d: "m4.93 4.93 1.41 1.41" },
+      { tag: "path", d: "m17.66 17.66 1.41 1.41" },
+      { tag: "path", d: "M2 12h2" },
+      { tag: "path", d: "M20 12h2" },
+      { tag: "path", d: "m6.34 17.66-1.41 1.41" },
+      { tag: "path", d: "m19.07 4.93-1.41 1.41" },
+    ],
+    moon: [
+      { tag: "path", d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" },
+    ],
   };
 
   function uiIcon(name, size = 14) {

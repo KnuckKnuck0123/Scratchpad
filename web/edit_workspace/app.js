@@ -65,6 +65,24 @@ let selectedCardId = null;
 let studioMode = (() => {
   try { return localStorage.getItem("scratchpad_studio_mode") !== "false"; } catch { return true; }
 })();
+let uiTheme = (() => {
+  try { return localStorage.getItem("scratchpad_theme") === "light" ? "light" : "dark"; } catch { return "dark"; }
+})();
+
+function applyTheme() {
+  if (uiTheme === "light") document.documentElement.dataset.theme = "light";
+  else delete document.documentElement.dataset.theme;
+  const btn = $("theme-toggle");
+  if (btn) {
+    const isLight = uiTheme === "light";
+    btn.setAttribute("aria-pressed", String(isLight));
+    const nextLabel = isLight ? "Switch to Dark Mode" : "Switch to Light Mode";
+    btn.title = nextLabel;
+    btn.setAttribute("aria-label", nextLabel);
+    if (typeof uiIcon === "function") btn.replaceChildren(uiIcon(isLight ? "moon" : "sun", 14));
+    else btn.textContent = isLight ? "Dark" : "Light";
+  }
+}
 let spaceDown = false;
 let lightboxState = null;
 let view = { x: 32, y: 32, zoom: 0.75 };
@@ -138,6 +156,7 @@ function hydrateStaticIcons() {
     window.updateSettingsKeyIndicator(providerSettingsCache);
   }
   applyStudioMode();
+  applyTheme();
 }
 
 function setEngineOnline(online) {
@@ -2071,6 +2090,14 @@ if ($("toolbar-run-all")) {
     if (!entries.length) return;
     await window.submitBatchRun(entries, { autoCompareRecipeId });
   });
+}
+if ($("theme-toggle")) {
+  $("theme-toggle").onclick = () => {
+    uiTheme = uiTheme === "light" ? "dark" : "light";
+    try { localStorage.setItem("scratchpad_theme", uiTheme); } catch {}
+    applyTheme();
+    showStatus(uiTheme === "light" ? "Light Mode · Architectural Daylight" : "Dark Mode · Obsidian Studio");
+  };
 }
 if ($("toggle-studio-mode")) {
   $("toggle-studio-mode").onclick = () => {

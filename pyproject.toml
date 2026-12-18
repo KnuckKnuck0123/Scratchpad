@@ -1,7 +1,7 @@
 [project]
 name = "scratchpad-comfyui"
-description = "Open-source, BYOK, Glass Box creative canvas for ComfyUI Desktop with 1,466 Fal models, Vision/PBR passes, and 1-click Open in ComfyUI."
-version = "1.0.0-beta.2"
+description = "Open-source, Bring Your Own API Key, Glass Box creative canvas for ComfyUI Desktop with 1,478 Fal models, Studio/Light Mode, Vision/PBR passes, Muse Video 2, and 1-click Open in ComfyUI."
+version = "1.0.0-beta.3"
 license = { file = "LICENSE" }
 dependencies = ["fal-client>=0.7", "certifi"]
 

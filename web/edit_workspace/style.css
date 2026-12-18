@@ -2581,3 +2581,658 @@ body.studio-mode .node.has-media:not(.selected):not(:focus-within):not(.is-runni
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
 }
+
+.theme-toggle-btn {
+  padding: 6px 8px;
+  min-width: 32px;
+}
+
+/* =========================================================================
+ * Architectural Daylight Light Mode (:root[data-theme="light"])
+ * ========================================================================= */
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  color: #141519;
+  background: #f6f6f3;
+  --bg: #f6f6f3;
+  --dot: #d0d3db;
+  --surface: rgba(255, 255, 255, 0.92);
+  --panel: rgba(255, 255, 255, 0.96);
+  --card: #ffffff;
+  --card-elevated: #f3f4f7;
+  --line: rgba(15, 23, 42, 0.12);
+  --line-strong: rgba(15, 23, 42, 0.22);
+  --muted: #5b606e;
+}
+
+:root[data-theme="light"] body {
+  background: var(--bg);
+  color: #141519;
+}
+
+:root[data-theme="light"] button,
+:root[data-theme="light"] .button {
+  background: #ffffff;
+  color: #141519;
+  border-color: var(--line);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] button:hover:not(:disabled),
+:root[data-theme="light"] .button:hover {
+  background: #eef0f5;
+  border-color: rgba(15, 23, 42, 0.24);
+}
+
+:root[data-theme="light"] button[aria-pressed="true"],
+:root[data-theme="light"] button.primary-btn,
+:root[data-theme="light"] .button.primary-btn {
+  background: #141519;
+  color: #ffffff;
+  border-color: #141519;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] button.primary-btn:hover:not(:disabled),
+:root[data-theme="light"] .button.primary-btn:hover {
+  background: #272a33;
+  border-color: #272a33;
+}
+
+:root[data-theme="light"] .theme-toggle-btn[aria-pressed="true"] {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] :is(button, input, select, textarea, a):focus-visible {
+  outline-color: #0284c7;
+}
+
+/* Header & menus */
+:root[data-theme="light"] header {
+  background: rgba(255, 255, 255, 0.9);
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="light"] .brand-btn {
+  background: transparent;
+  color: #141519;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .brand-btn[aria-pressed="true"] {
+  background: rgba(15, 23, 42, 0.06);
+  color: #141519;
+  box-shadow: inset 0 -2px 0 #141519;
+}
+
+:root[data-theme="light"] .brand-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .header-project-bar {
+  background: #f3f4f7;
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .project-title-btn {
+  background: transparent;
+  color: #141519;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .project-title-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] .project-title-input {
+  background: #ffffff;
+  color: #141519;
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .draft-badge {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.28);
+}
+
+:root[data-theme="light"] .save-draft-btn {
+  background: #141519;
+  color: #ffffff;
+  border-color: #141519;
+}
+
+:root[data-theme="light"] .save-draft-btn:hover:not(:disabled) {
+  background: #2b2e38;
+}
+
+:root[data-theme="light"] .session-spend-pill {
+  background: #f3f4f7;
+  color: #334155;
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .session-spend-pill:hover:not(:disabled) {
+  background: #e5e8ef;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .menu-popover {
+  background: #ffffff;
+  border-color: var(--line);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.15);
+}
+
+:root[data-theme="light"] .menu-popover button {
+  background: transparent;
+  color: #1f2430;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .menu-popover button:hover:not(:disabled) {
+  background: #f1f3f7;
+}
+
+:root[data-theme="light"] .menu-popover button[aria-pressed="true"] {
+  background: #e7eef6;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] #project-rename {
+  color: #141519;
+}
+
+/* Form inputs & selects */
+:root[data-theme="light"] label {
+  color: #475569;
+}
+
+:root[data-theme="light"] input:not([type="checkbox"]),
+:root[data-theme="light"] textarea {
+  background: #f8f9fb;
+  color: #141519;
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] select {
+  color: #141519;
+  border-color: var(--line);
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235b606e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="light"] select:hover:not(:disabled) {
+  border-color: rgba(15, 23, 42, 0.28);
+}
+
+:root[data-theme="light"] input[type="range"] {
+  accent-color: #141519;
+  background: transparent;
+}
+
+/* Welcome / Sketch Pad */
+:root[data-theme="light"] #scratchpad {
+  background: #f2f2ee;
+}
+
+:root[data-theme="light"] .scratch-tools,
+:root[data-theme="light"] .scratch-footer {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .starter-sketch-select {
+  background-color: #ffffff;
+  color: #141519;
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .starter-sketch-select:hover:not(:disabled) {
+  border-color: rgba(15, 23, 42, 0.28);
+}
+
+:root[data-theme="light"] .tool-sep {
+  background: var(--line);
+}
+
+:root[data-theme="light"] #scratch-surface {
+  background-color: #ecece6;
+  background-image: radial-gradient(#c8cbd4 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+:root[data-theme="light"] #scratch-sheet {
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] #scratch-status {
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .workshop-templates {
+  background: rgba(255, 255, 255, 0.72);
+  border-top-color: var(--line);
+}
+
+:root[data-theme="light"] .workshop-templates-header {
+  color: #475569;
+}
+
+:root[data-theme="light"] .template-chip,
+:root[data-theme="light"] .template-card {
+  background: #ffffff;
+  border-color: var(--line);
+  color: #141519;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] .template-chip:hover,
+:root[data-theme="light"] .template-card:hover {
+  border-color: rgba(2, 132, 199, 0.4);
+  background: #fbfdff;
+}
+
+:root[data-theme="light"] .template-chip strong,
+:root[data-theme="light"] .template-card h3 {
+  color: #141519;
+}
+
+:root[data-theme="light"] .template-chip span {
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .template-diagram {
+  color: #334155;
+}
+
+/* Canvas, Pills, Status Toast & Living Energy Wires */
+:root[data-theme="light"] #viewport {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+}
+
+:root[data-theme="light"] .status-toast {
+  background: rgba(255, 255, 255, 0.96);
+  color: #141519;
+  border-color: var(--line);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .status-toast.is-running {
+  border-color: rgba(2, 132, 199, 0.45);
+}
+
+:root[data-theme="light"] .toast-stop-btn {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] #canvas-pill,
+:root[data-theme="light"] .canvas-pill {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: var(--line);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .canvas-pill button {
+  background: transparent;
+  border-color: rgba(15, 23, 42, 0.08);
+  color: #1f2430;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .canvas-pill button:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.07);
+  border-color: rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] .canvas-pill button.primary-btn {
+  background: #141519;
+  color: #ffffff;
+  border-color: #141519;
+}
+
+:root[data-theme="light"] .canvas-pill button.primary-btn:hover:not(:disabled) {
+  background: #272a33;
+}
+
+:root[data-theme="light"] #toggle-studio-mode[aria-pressed="true"] {
+  background: rgba(2, 132, 199, 0.12);
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.35);
+}
+
+:root[data-theme="light"] #toggle-studio-mode[aria-pressed="false"] {
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .pill-sep {
+  background: var(--line);
+}
+
+:root[data-theme="light"] #connections path {
+  stroke: #94a3b8;
+}
+
+:root[data-theme="light"] #connections path.active {
+  stroke: #475569;
+}
+
+:root[data-theme="light"] #connections path.recipe-wire:hover {
+  stroke: #0f172a;
+}
+
+:root[data-theme="light"] #connections path.prompt-wire {
+  stroke: #2563eb;
+}
+
+:root[data-theme="light"] #connections path.wire-preview {
+  stroke: #0f172a;
+}
+
+:root[data-theme="light"] #connections path.wire-connected {
+  stroke: #0284c7;
+  filter: drop-shadow(0 0 5px rgba(2, 132, 199, 0.45));
+}
+
+:root[data-theme="light"] #connections path.wire-running {
+  stroke: #0369a1;
+  filter: drop-shadow(0 0 7px rgba(3, 105, 161, 0.55));
+}
+
+/* Studio Cards & Quickbar */
+:root[data-theme="light"] .node {
+  background: #ffffff;
+  border-color: var(--line);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.09);
+}
+
+:root[data-theme="light"] .node:hover:not(.selected):not(.is-running) {
+  border-color: rgba(15, 23, 42, 0.24);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.13);
+}
+
+:root[data-theme="light"] .node.selected {
+  border-color: #141519;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25), 0 14px 36px rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] .node.picked {
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .node.inspected {
+  border-color: #2563eb;
+}
+
+:root[data-theme="light"] .node.wire-hover {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28), 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] .node-title {
+  color: #141519;
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="light"] .badge,
+:root[data-theme="light"] .cost-badge {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .port {
+  background: #64748b;
+  border-color: var(--bg);
+}
+
+:root[data-theme="light"] .port.out:hover,
+:root[data-theme="light"] .port.in.wire-target {
+  background: #0284c7;
+  box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.2);
+}
+
+:root[data-theme="light"] .node-media,
+:root[data-theme="light"] .preview,
+:root[data-theme="light"] .comparison img,
+:root[data-theme="light"] .sketch-comparison {
+  background: #eceef2;
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="light"] .sketch-comparison figcaption {
+  background: #f3f4f7;
+  color: #475569;
+}
+
+:root[data-theme="light"] .placeholder {
+  color: #64748b;
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="light"] .model-pill {
+  background: #f4f5f8;
+  color: #141519;
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .model-pill:hover:not(:disabled) {
+  background: #eaeef4;
+  border-color: rgba(15, 23, 42, 0.24);
+}
+
+:root[data-theme="light"] .card-quickbar {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--line);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme="light"] .card-quickbar button,
+:root[data-theme="light"] .card-quickbar a.quickbar-btn {
+  background: transparent;
+  color: #1f2430;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .card-quickbar button:hover:not(:disabled),
+:root[data-theme="light"] .card-quickbar a.quickbar-btn:hover {
+  background: #eef0f5;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .version-bar {
+  background: #f8f9fb;
+  border-top-color: var(--line);
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="light"] .version-btn {
+  background: transparent;
+  color: #334155;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .version-label {
+  color: #475569;
+}
+
+:root[data-theme="light"] .variation {
+  background: #f3f4f7;
+  border-color: var(--line);
+}
+
+/* Quick-Spawn Popover */
+:root[data-theme="light"] .quick-spawn-menu {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--line);
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="light"] .quick-spawn-header {
+  color: #475569;
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="light"] .quick-spawn-item {
+  background: #f5f6f9;
+  border-color: rgba(15, 23, 42, 0.08);
+  color: #141519;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .quick-spawn-item:hover:not(:disabled) {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.42);
+  color: #0c4a6e;
+}
+
+:root[data-theme="light"] .quick-spawn-all {
+  background: transparent;
+  border-color: var(--line);
+  color: #475569;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .quick-spawn-all:hover:not(:disabled) {
+  background: #eef0f5;
+  color: #0f172a;
+}
+
+/* Inspector, Dialogs, Project Hub, Model Catalog & Settings */
+:root[data-theme="light"] #inspector,
+:root[data-theme="light"] .inspector {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--line);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme="light"] .inspector-header,
+:root[data-theme="light"] .inspector-section,
+:root[data-theme="light"] .dialog-header {
+  border-color: var(--line);
+  color: #141519;
+}
+
+:root[data-theme="light"] dialog {
+  background: #ffffff;
+  color: #141519;
+  border-color: var(--line);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.22);
+}
+
+:root[data-theme="light"] dialog::backdrop {
+  background: rgba(15, 23, 42, 0.35);
+}
+
+:root[data-theme="light"] .recipe-entry,
+:root[data-theme="light"] .stage,
+:root[data-theme="light"] .project-card,
+:root[data-theme="light"] .top-pick-card,
+:root[data-theme="light"] .fal-provider-card,
+:root[data-theme="light"] .fanout-model-option,
+:root[data-theme="light"] .fanout-models-fieldset,
+:root[data-theme="light"] #model-results li {
+  background: #f8f9fb;
+  border-color: var(--line);
+  color: #141519;
+}
+
+:root[data-theme="light"] .top-pick-card:hover:not(:disabled),
+:root[data-theme="light"] .project-card:hover {
+  background: #eef4fb;
+  border-color: rgba(2, 132, 199, 0.38);
+}
+
+:root[data-theme="light"] .top-pick-card.active,
+:root[data-theme="light"] .project-card.active {
+  background: #e6f2fc;
+  border-color: #0284c7;
+}
+
+:root[data-theme="light"] .hub-tabs {
+  background: #f1f3f7;
+  border-color: var(--line);
+}
+
+:root[data-theme="light"] .hub-tabs button {
+  background: transparent;
+  color: #475569;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .hub-tabs button[aria-selected="true"] {
+  background: #ffffff;
+  color: #141519;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .hub-count {
+  background: rgba(15, 23, 42, 0.08);
+  color: #334155;
+}
+
+:root[data-theme="light"] .hub-tabs button[aria-selected="true"] .hub-count {
+  background: rgba(2, 132, 199, 0.14);
+  color: #0369a1;
+}
+
+:root[data-theme="light"] .project-card-title {
+  color: #141519;
+}
+
+:root[data-theme="light"] .project-thumb {
+  background: #eceef2;
+}
+
+:root[data-theme="light"] .preset-chip {
+  background: #f3f4f7;
+  color: #334155;
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .preset-chip:hover:not(:disabled) {
+  background: #e6eaef;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .preset-chip.active {
+  background: #141519;
+  color: #ffffff;
+  border-color: #141519;
+}
+
+:root[data-theme="light"] #cost-amount {
+  color: #141519;
+}
+
+:root[data-theme="light"] #cost-source,
+:root[data-theme="light"] #settings-dialog a,
+:root[data-theme="light"] #model-results a {
+  color: #0284c7;
+}
+
+:root[data-theme="light"] .canvas-drop-overlay {
+  background: rgba(246, 246, 243, 0.88);
+  color: #0f172a;
+  border-color: #0284c7;
+}
+
+/* Keep Lightbox & 3D stage dark charcoal so art & 3D meshes pop with studio contrast */
+:root[data-theme="light"] #lightbox-stage,
+:root[data-theme="light"] #mesh-viewport {
+  background: #16171c;
+}
+
+:root[data-theme="light"] .lightbox-compare-bar,
+:root[data-theme="light"] .lightbox-slider-wrap,
+:root[data-theme="light"] .lightbox-compare-picker {
+  color: #334155;
+}

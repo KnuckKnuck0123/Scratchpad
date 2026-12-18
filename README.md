@@ -97,6 +97,7 @@ Extract architectural geometry passes and physically based textures directly ins
 
 ### 3. Workshop-Ready Inspector, Templates & Cost Control
 - **Node Inspector:** Switch aspect ratios (`Auto`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16`), lock or randomize seeds, apply 1-click **Style Presets & Filters** (*Daylight Timber*, *Golden Hour*, *Minimal Concrete*, *Studio Scale Model*, *Watercolor Wash*, *Product Studio*, *Pop Art*, *Blueprint*, *Clay Model*), and sync prompts across sibling cards.
+- **Studio Mode, Light Mode & Living Wires:** Toggle media-first edge-to-edge **Studio Mode** cards, **Architectural Daylight Light Mode** (or Obsidian Dark Mode), inline **Muse Video 2** playback with native audio toggle, glowing branch energy wires, and double-click / drag-wire **Quick-Spawn** menus.
 - **Visual Project Hub:** Separate **Saved**, **Drafts**, and **Trash** tabs with live search, thumbnails, inline header rename, and 1-click `Clear all drafts`.
 - **Save Your Own Templates:** Arrange any custom multi-card graph and save it directly into the template gallery for workshops or teams.
 - **Pre-Run Cost Review & Session Spend Pill:** Every paid node quotes estimated provider pricing before execution and tracks estimated session spend (`$0.00` pill in the top bar).
@@ -115,7 +116,7 @@ Extract architectural geometry passes and physically based textures directly ins
 
 ### Option 1 — 1-Click Installer (Recommended for Windows & macOS)
 
-1. Download **`scratchpad-v1.0.0-beta.2.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
+1. Download **`scratchpad-v1.0.0-beta.3.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
 2. Double-click the setup script for your OS:
    - **Windows:** double-click **`install.bat`**
    - **macOS (Apple Silicon):** double-click **`install.command`** *(if Gatekeeper asks, right-click → **Open**)*

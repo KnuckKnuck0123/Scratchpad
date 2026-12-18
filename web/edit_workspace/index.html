@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Scratchpad</title><link rel="stylesheet" href="style.css">
+  <title>Scratchpad</title>
+  <script>(function(){try{if(localStorage.getItem("scratchpad_theme")==="light")document.documentElement.dataset.theme="light";}catch(e){}})();</script>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
@@ -20,6 +22,7 @@
     <span id="engine-offline-badge" class="engine-offline-badge" hidden title="ComfyUI Desktop is offline or unreachable">Offline</span>
     <button id="recipes-open" class="primary-btn" hidden>+ Add Node</button>
     <button id="templates-open">Templates</button>
+    <button id="theme-toggle" type="button" class="theme-toggle-btn" aria-pressed="false" title="Switch to Light Mode" aria-label="Switch to Light Mode">Light</button>
     <button id="settings-open">Settings</button>
     <div class="menu-wrap">
       <button id="more-menu-btn" aria-expanded="false" aria-haspopup="menu" title="Project &amp; workspace actions">⋯</button>
