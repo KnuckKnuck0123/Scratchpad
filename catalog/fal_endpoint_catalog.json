@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source": "https://api.fal.ai/v1/models",
-  "generated_at": "2026-12-15T16:57:40.037463Z",
+  "generated_at": "2026-12-18T16:52:24.078996Z",
   "categories": {
     "text-to-image": [
       "alibaba/qwen-image-3/text-to-image",
@@ -157,9 +157,8 @@
       "krea/v3/text-to-image/lora",
       "luma/agent/uni-1/v1/max",
       "luma/agent/uni-1/v1/text-to-image",
+      "meta/muse-image-2",
       "meta/muse-image/text-to-image",
-      "microsoft/mai-image-2.5",
-      "microsoft/mai-image-2.5-pro",
       "microsoft/mai-image-2.7/flash/text-to-image",
       "microsoft/mai-image-2.7/text-to-image",
       "minimax/h3-image/highspeed/text-to-image",
@@ -526,12 +525,10 @@
       "kling/v4/image-to-image",
       "krea/v3/edit",
       "krea/v3/edit/lora",
-      "krea/v3/realtime",
       "luma/agent/uni-1/v1/edit",
       "luma/agent/uni-1/v1/max/edit",
+      "meta/muse-image-2/edit",
       "meta/muse-image/edit",
-      "microsoft/mai-image-2.5-pro/edit",
-      "microsoft/mai-image-2.5/edit",
       "microsoft/mai-image-2.7/edit",
       "microsoft/mai-image-2.7/flash/edit",
       "minimax/h3-image/edit",
@@ -542,6 +539,7 @@
       "openai/gpt-image-2.6/sunburst/edit",
       "openai/gpt-image-2/edit",
       "pixelcut/background-removal",
+      "pixelcut/expand",
       "pixelcut/product-photo",
       "recraft/remove-background",
       "recraft/vectorize/pro",
@@ -583,6 +581,7 @@
       "bytedance/seedance-2.0/us/text-to-video",
       "bytedance/seedance-2.5/flash/text-to-video",
       "bytedance/seedance-2.5/us/text-to-video",
+      "bytedance/seedance-2.6/text-to-video",
       "fal-ai/heygen/avatar3/digital-twin",
       "fal-ai/heygen/avatar4/digital-twin",
       "fal-ai/heygen/avatar5/digital-twin",
@@ -671,6 +670,7 @@
       "lightricks/ltx-2.5/text-to-video/fast",
       "lightricks/ltx-2.5/text-to-video/pro",
       "luma/agent/ray/v3.2/text-to-video",
+      "meta/muse-video-2/text-to-video",
       "minimax/h3-max-turbo/text-to-video",
       "minimax/h3-max/text-to-video",
       "minimax/h3/text-to-video",
@@ -723,6 +723,8 @@
       "bytedance/seedance-2.5/reference-to-video",
       "bytedance/seedance-2.5/us/image-to-video",
       "bytedance/seedance-2.5/us/reference-to-video",
+      "bytedance/seedance-2.6/image-to-video",
+      "bytedance/seedance-2.6/reference-to-video",
       "fal-ai/bytedance/omnihuman",
       "fal-ai/bytedance/omnihuman/v1.5",
       "fal-ai/creatify/aurora",
@@ -861,6 +863,8 @@
       "lightricks/ltx-2.5/image-to-video/fast",
       "lightricks/ltx-2.5/image-to-video/pro",
       "luma/agent/ray/v3.2/image-to-video",
+      "meta/muse-video-2/image-to-video",
+      "meta/muse-video-2/reference-to-video",
       "minimax/h3-max-turbo/image-to-video",
       "minimax/h3-max-turbo/reference-to-video",
       "minimax/h3-max/camera-controls",
@@ -920,6 +924,7 @@
       "decart/lucy-2-6/realtime",
       "decart/lucy-restyle",
       "decart/lucy2-vton/realtime",
+      "descript/lipsync/v2.5",
       "fal-ai/ben/v2/video",
       "fal-ai/birefnet/v2/video",
       "fal-ai/bytedance-upscaler/upscale/video",
@@ -1051,11 +1056,14 @@
       "lightricks/ltx-2.5/alpha-gen",
       "lightricks/ltx-2.5/compositing",
       "lightricks/ltx-2.5/hdr",
+      "lightricks/ltx-2.5/layout-to-render",
       "lightricks/ltx-2.5/reframe",
       "lightricks/ltx-2.5/shot-edit",
       "lightricks/ltx-2.5/upscale",
       "luma/agent/ray/v3.2/reframe",
       "luma/agent/ray/v3.2/video-to-video",
+      "meta/muse-video-2/continue-video",
+      "meta/muse-video-2/video-to-video",
       "minimax/h3-max-turbo/extend-video",
       "minimax/h3-max/3d-to-video",
       "minimax/h3-max/extend-video",
@@ -1069,6 +1077,7 @@
       "pixelcut/video-background-removal",
       "sonilo/v1.1/video-to-video-music",
       "sonilo/v1.1/video-to-video-sound-effects",
+      "topaz/bit-depth/video",
       "topaz/deblur/video",
       "topaz/denoise/video",
       "topaz/interpolate/video",
@@ -1121,6 +1130,7 @@
       "hyper3d/lowpoly/text-to-3d",
       "meshy/t2.5/text-to-3d",
       "meshy/t2/text-to-3d",
+      "meshy/t3-preview/text-to-3d",
       "meshy/v7.1/text-to-3d",
       "meshy/v7.5/text-to-3d",
       "meshy/v7/text-to-3d",
@@ -1130,6 +1140,7 @@
       "tripo3d/p2/text-to-3d"
     ],
     "image-to-3d": [
+      "bytedance/seed3d/v3",
       "fal-ai/hunyuan-3d/v3.1/pro/image-to-3d",
       "fal-ai/hunyuan-3d/v3.1/rapid/image-to-3d",
       "fal-ai/hunyuan3d-v3/image-to-3d",
@@ -1159,6 +1170,7 @@
       "meshy/relief",
       "meshy/t2.5/image-to-3d",
       "meshy/t2/image-to-3d",
+      "meshy/t3-preview/image-to-3d",
       "meshy/v7.1/image-to-3d",
       "meshy/v7.1/multi-image-to-3d",
       "meshy/v7.5/image-to-3d",
@@ -1180,6 +1192,7 @@
       "tripo3d/tripo/v2.5/multiview-to-3d"
     ],
     "3d-to-3d": [
+      "bytedance/seed3d/v3/texture",
       "fal-ai/meshy/rigging",
       "fal-ai/meshy/rigging/multi-animation",
       "fal-ai/sam-3/3d-align",
@@ -1201,6 +1214,7 @@
     "worlds": [
       "alibaba/abot-world-0",
       "minimax/h3-max/director",
+      "minimax/h3-max/director/start-session",
       "minimax/h3-max/reference-director",
       "robbyant/lingbot-world-2",
       "vast/eden-live-14b-game",
@@ -1217,7 +1231,6 @@
       "fal-ai/chatterbox/text-to-speech",
       "fal-ai/chatterbox/text-to-speech/multilingual",
       "fal-ai/elevenlabs/tts/turbo-v2.5",
-      "fal-ai/gemini-3.1-flash-tts",
       "fal-ai/index-tts-2/text-to-speech",
       "fal-ai/inworld-tts",
       "fal-ai/kling-video/v1/tts",
@@ -1291,7 +1304,6 @@
       "fal-ai/wan-trainer/t2v",
       "fal-ai/wan-trainer/t2v-14b",
       "fal-ai/z-image-trainer",
-      "ideogram/v4/trainer",
       "krea/v3/trainer",
       "krea/v3/trainer/edit",
       "minimax/h3/flf2v/trainer",
@@ -1708,7 +1720,7 @@
       "category": "video-to-video",
       "status": "active",
       "date": "2026-12-07T16:50:23.966Z",
-      "updated_at": "2026-12-10T22:51:37.309Z",
+      "updated_at": "2026-12-17T03:23:13.172Z",
       "tags": [
         "video",
         "edit-video",
@@ -1720,7 +1732,7 @@
       "category": "video-to-video",
       "status": "active",
       "date": "2026-12-07T16:50:32.887Z",
-      "updated_at": "2026-12-10T22:51:45.996Z",
+      "updated_at": "2026-12-17T03:23:13.180Z",
       "tags": [
         "video",
         "extend-video",
@@ -1732,7 +1744,7 @@
       "category": "image-to-video",
       "status": "active",
       "date": "2026-12-07T16:48:13.057Z",
-      "updated_at": "2026-12-10T22:51:17.588Z",
+      "updated_at": "2026-12-17T03:23:13.203Z",
       "tags": [
         "video",
         "image-to-video",
@@ -1744,7 +1756,7 @@
       "category": "image-to-video",
       "status": "active",
       "date": "2026-12-07T16:48:19.470Z",
-      "updated_at": "2026-12-10T22:51:27.739Z",
+      "updated_at": "2026-12-17T03:23:13.204Z",
       "tags": [
         "video",
         "reference-to-video",
@@ -1756,7 +1768,7 @@
       "category": "text-to-video",
       "status": "active",
       "date": "2026-12-07T16:48:01.988Z",
-      "updated_at": "2026-12-10T22:51:09.748Z",
+      "updated_at": "2026-12-17T03:23:13.229Z",
       "tags": [
         "video",
         "text-to-video",
@@ -2922,7 +2934,7 @@
       "category": "image-to-image",
       "status": "active",
       "date": "2026-11-30T11:41:41.547Z",
-      "updated_at": "2026-11-30T16:39:28.741Z",
+      "updated_at": "2026-12-17T03:23:14.954Z",
       "tags": [
         "upscale",
         "super-resolution",
@@ -3111,6 +3123,31 @@
         "text-to-speech",
         "multilingual",
         "speech synthesis"
+      ]
+    },
+    "bytedance/seed3d/v3": {
+      "display_name": "Seed3D 3.0 Image to 3D",
+      "category": "image-to-3d",
+      "status": "active",
+      "date": "2026-12-16T04:21:40.496Z",
+      "updated_at": "2026-12-16T05:31:20.534Z",
+      "tags": [
+        "3d",
+        "image-to-3d",
+        "multiview",
+        "pbr"
+      ]
+    },
+    "bytedance/seed3d/v3/texture": {
+      "display_name": "Seed3D 3.0 Texture",
+      "category": "3d-to-3d",
+      "status": "active",
+      "date": "2026-12-16T04:22:59.957Z",
+      "updated_at": "2026-12-16T05:31:44.005Z",
+      "tags": [
+        "3d",
+        "texturing",
+        "pbr"
       ]
     },
     "bytedance/seedance-2.0/fast/image-to-video": {
@@ -3319,6 +3356,42 @@
       "status": "active",
       "date": "2026-09-19T01:16:28.104Z",
       "updated_at": "2026-11-23T03:23:15.983Z",
+      "tags": [
+        "stylized",
+        "transform",
+        "lipsync"
+      ]
+    },
+    "bytedance/seedance-2.6/image-to-video": {
+      "display_name": "Seedance 2.6 Image to Video",
+      "category": "image-to-video",
+      "status": "active",
+      "date": "2026-12-18T02:14:17.088Z",
+      "updated_at": "2026-12-18T13:22:48.595Z",
+      "tags": [
+        "stylized",
+        "transform",
+        "lipsync"
+      ]
+    },
+    "bytedance/seedance-2.6/reference-to-video": {
+      "display_name": "Seedance 2.6 Reference to Video",
+      "category": "image-to-video",
+      "status": "active",
+      "date": "2026-12-18T02:17:18.428Z",
+      "updated_at": "2026-12-18T13:23:05.644Z",
+      "tags": [
+        "stylized",
+        "transform",
+        "lipsync"
+      ]
+    },
+    "bytedance/seedance-2.6/text-to-video": {
+      "display_name": "Seedance 2.6 Text to Video",
+      "category": "text-to-video",
+      "status": "active",
+      "date": "2026-12-18T02:10:52.876Z",
+      "updated_at": "2026-12-18T15:49:27.198Z",
       "tags": [
         "stylized",
         "transform",
@@ -3578,6 +3651,19 @@
       "updated_at": "2026-11-27T20:50:03.238Z",
       "tags": []
     },
+    "descript/lipsync/v2.5": {
+      "display_name": "Descript Lip Sync v2.5",
+      "category": "video-to-video",
+      "status": "active",
+      "date": "2026-12-08T21:59:21.391Z",
+      "updated_at": "2026-12-16T18:20:57.561Z",
+      "tags": [
+        "video",
+        "lip sync",
+        "dubbing",
+        "video editing"
+      ]
+    },
     "elevenlabs/music/v2": {
       "display_name": "Elevenlabs Music v2",
       "category": "text-to-audio",
@@ -3741,7 +3827,7 @@
       "category": "image-to-image",
       "status": "active",
       "date": "2024-02-27T00:00:00.000Z",
-      "updated_at": "2026-05-13T20:07:10.362Z",
+      "updated_at": "2026-12-17T16:47:34.118Z",
       "tags": [
         "background removal",
         "segmentation",
@@ -3897,7 +3983,7 @@
       "category": "video-to-video",
       "status": "active",
       "date": "2025-10-31T16:15:01.762Z",
-      "updated_at": "2026-12-01T10:59:57.516Z",
+      "updated_at": "2026-12-16T03:23:17.758Z",
       "tags": [
         "upscaler",
         "video",
@@ -5865,18 +5951,6 @@
       "date": "2026-02-26T04:34:19.168Z",
       "updated_at": "2026-11-17T17:53:34.187Z",
       "tags": []
-    },
-    "fal-ai/gemini-3.1-flash-tts": {
-      "display_name": "Gemini 3.1 Flash Tts",
-      "category": "text-to-speech",
-      "status": "active",
-      "date": "2026-04-16T12:29:10.178Z",
-      "updated_at": "2026-08-26T16:56:42.491Z",
-      "tags": [
-        "lipsync",
-        "avatar",
-        ""
-      ]
     },
     "fal-ai/gemini-tts": {
       "display_name": "Gemini TTS",
@@ -11302,7 +11376,7 @@
       "category": "image-to-3d",
       "status": "active",
       "date": "2025-12-02T20:52:11.002Z",
-      "updated_at": "2026-10-20T22:15:44.905Z",
+      "updated_at": "2026-12-17T03:23:34.705Z",
       "tags": [
         "3d",
         "human",
@@ -11314,7 +11388,7 @@
       "category": "image-to-3d",
       "status": "active",
       "date": "2025-12-02T20:49:49.159Z",
-      "updated_at": "2026-10-20T22:15:47.700Z",
+      "updated_at": "2026-12-17T03:23:34.730Z",
       "tags": [
         "3d",
         "object"
@@ -14149,14 +14223,6 @@
         "realism"
       ]
     },
-    "ideogram/v4/trainer": {
-      "display_name": "Ideogram V4.0q LoRA Trainer",
-      "category": "training",
-      "status": "active",
-      "date": "2026-06-09T23:23:56.444Z",
-      "updated_at": "2026-11-12T03:23:41.055Z",
-      "tags": []
-    },
     "ideogram/vector/image-to-vector": {
       "display_name": "Ideogram Vector",
       "category": "image-to-image",
@@ -14516,20 +14582,6 @@
         "krea-3"
       ]
     },
-    "krea/v3/realtime": {
-      "display_name": "Krea 3 Realtime",
-      "category": "image-to-image",
-      "status": "active",
-      "date": "2026-10-14T23:18:24.434Z",
-      "updated_at": "2026-10-20T22:53:43.140Z",
-      "tags": [
-        "image editing",
-        "realtime",
-        "image-to-image",
-        "krea",
-        "krea-3"
-      ]
-    },
     "krea/v3/text-to-image": {
       "display_name": "Krea 3 Text to Image",
       "category": "text-to-image",
@@ -14587,16 +14639,17 @@
       ]
     },
     "lightricks/ltx-2.5/alpha-gen": {
-      "display_name": "LTX 2.5 Alpha Gen",
+      "display_name": "LTX 2.5 AlphaGen V2",
       "category": "video-to-video",
       "status": "active",
       "date": "2026-11-10T18:14:14.944Z",
-      "updated_at": "2026-11-10T19:04:46.196Z",
+      "updated_at": "2026-12-16T03:23:40.943Z",
       "tags": [
         "alpha-matte",
         "background-removal",
         "compositing",
-        "vfx"
+        "vfx",
+        "keyframes"
       ]
     },
     "lightricks/ltx-2.5/audio-to-video/fast": {
@@ -14636,17 +14689,18 @@
       ]
     },
     "lightricks/ltx-2.5/hdr": {
-      "display_name": "LTX 2.5 SDR to HDR",
+      "display_name": "LTX 2.5 SDR to HDR v2",
       "category": "video-to-video",
       "status": "active",
       "date": "2026-11-10T18:18:01.710Z",
-      "updated_at": "2026-11-10T19:05:01.924Z",
+      "updated_at": "2026-12-15T17:47:25.320Z",
       "tags": [
         "hdr",
         "color-grading",
         "openexr",
         "acescg",
-        "vfx"
+        "vfx",
+        "prores"
       ]
     },
     "lightricks/ltx-2.5/image-to-video/fast": {
@@ -14671,6 +14725,20 @@
         "stylized",
         "transform",
         "lip-sync"
+      ]
+    },
+    "lightricks/ltx-2.5/layout-to-render": {
+      "display_name": "LTX 2.5 Layout to Render",
+      "category": "video-to-video",
+      "status": "active",
+      "date": "2026-12-15T17:47:04.961Z",
+      "updated_at": "2026-12-15T18:09:08.744Z",
+      "tags": [
+        "3d-layout",
+        "rendering",
+        "video-to-video",
+        "vfx",
+        "keyframes"
       ]
     },
     "lightricks/ltx-2.5/reframe": {
@@ -14711,11 +14779,11 @@
       ]
     },
     "lightricks/ltx-2.5/text-to-video/pro": {
-      "display_name": "Ltx 2.5 Text to Video Fast",
+      "display_name": "Ltx 2.5 Text to Video Pro",
       "category": "text-to-video",
       "status": "active",
       "date": "2026-08-11T14:24:06.314Z",
-      "updated_at": "2026-08-14T23:11:35.262Z",
+      "updated_at": "2026-12-16T19:36:29.013Z",
       "tags": [
         "stylized",
         "transform",
@@ -14939,6 +15007,38 @@
         "pbr"
       ]
     },
+    "meshy/t3-preview/image-to-3d": {
+      "display_name": "Meshy T3 Preview Image to 3D",
+      "category": "image-to-3d",
+      "status": "active",
+      "date": "2026-12-17T21:53:25.456Z",
+      "updated_at": "2026-12-17T21:55:03.932Z",
+      "tags": [
+        "3d",
+        "image-to-3d",
+        "smart-topology",
+        "quad-mesh",
+        "textures",
+        "pbr",
+        "rigging"
+      ]
+    },
+    "meshy/t3-preview/text-to-3d": {
+      "display_name": "Meshy T3 Preview Text to 3D",
+      "category": "text-to-3d",
+      "status": "active",
+      "date": "2026-12-17T21:53:20.428Z",
+      "updated_at": "2026-12-17T21:55:04.252Z",
+      "tags": [
+        "3d",
+        "text-to-3d",
+        "smart-topology",
+        "quad-mesh",
+        "textures",
+        "pbr",
+        "rigging"
+      ]
+    },
     "meshy/v6-lite/retexture": {
       "display_name": "Meshy 6 Lite Retexture",
       "category": "3d-to-3d",
@@ -15089,6 +15189,35 @@
         "transform"
       ]
     },
+    "meta/muse-image-2": {
+      "display_name": "Muse Image 2",
+      "category": "text-to-image",
+      "status": "active",
+      "date": "2026-12-15T22:22:17.789Z",
+      "updated_at": "2026-12-16T22:06:50.126Z",
+      "tags": [
+        "image",
+        "text-to-image",
+        "typography",
+        "meta",
+        "muse"
+      ]
+    },
+    "meta/muse-image-2/edit": {
+      "display_name": "Muse Image 2 Edit ",
+      "category": "image-to-image",
+      "status": "active",
+      "date": "2026-12-15T22:27:16.807Z",
+      "updated_at": "2026-12-16T22:07:15.227Z",
+      "tags": [
+        "image",
+        "image-to-image",
+        "image-editing",
+        "multi-image",
+        "meta",
+        "muse"
+      ]
+    },
     "meta/muse-image/edit": {
       "display_name": "Meta Muse Image Edit",
       "category": "image-to-image",
@@ -15114,56 +15243,71 @@
         "stylized"
       ]
     },
-    "microsoft/mai-image-2.5": {
-      "display_name": "Mai Image 2.5 Text to Image",
-      "category": "text-to-image",
+    "meta/muse-video-2/continue-video": {
+      "display_name": "Muse Video 2 Continue Video",
+      "category": "video-to-video",
       "status": "active",
-      "date": "2026-06-02T20:25:29.431Z",
-      "updated_at": "2026-10-20T22:24:05.346Z",
+      "date": "2026-12-15T22:42:11.614Z",
+      "updated_at": "2026-12-16T22:31:53.367Z",
       "tags": [
-        "realism",
-        "typography",
-        "stylized"
+        "video",
+        "video-to-video",
+        "video-extension",
+        "meta",
+        "muse"
       ]
     },
-    "microsoft/mai-image-2.5-pro": {
-      "display_name": "MAI Image 2.5 Pro (Text to Image)",
-      "category": "text-to-image",
+    "meta/muse-video-2/image-to-video": {
+      "display_name": "Muse Video 2 Image to Video",
+      "category": "image-to-video",
       "status": "active",
-      "date": "2026-07-28T18:48:50.601Z",
-      "updated_at": "2026-08-31T17:50:28.396Z",
+      "date": "2026-12-15T22:34:24.880Z",
+      "updated_at": "2026-12-16T22:31:30.072Z",
       "tags": [
-        "photorealism",
-        "typography",
-        "illustration",
-        "commercial",
-        "text-to-image"
+        "video",
+        "image-to-video",
+        "meta",
+        "muse"
       ]
     },
-    "microsoft/mai-image-2.5-pro/edit": {
-      "display_name": "MAI Image 2.5 Pro (Edit)",
-      "category": "image-to-image",
+    "meta/muse-video-2/reference-to-video": {
+      "display_name": "Muse Video 2 Reference to Video",
+      "category": "image-to-video",
       "status": "active",
-      "date": "2026-07-28T18:48:59.161Z",
-      "updated_at": "2026-08-31T17:50:34.718Z",
+      "date": "2026-12-15T22:37:48.203Z",
+      "updated_at": "2026-12-17T03:22:29.938Z",
       "tags": [
-        "image-editing",
-        "typography",
-        "photorealism",
-        "controllable-editing",
-        "multi-image"
+        "video",
+        "reference-to-video",
+        "meta",
+        "muse"
       ]
     },
-    "microsoft/mai-image-2.5/edit": {
-      "display_name": "Mai Image 2.5",
-      "category": "image-to-image",
+    "meta/muse-video-2/text-to-video": {
+      "display_name": "Muse Video 2 Text to Video",
+      "category": "text-to-video",
       "status": "active",
-      "date": "2026-06-03T19:17:34.934Z",
-      "updated_at": "2026-10-20T22:54:17.574Z",
+      "date": "2026-12-15T22:32:29.604Z",
+      "updated_at": "2026-12-16T22:30:23.881Z",
       "tags": [
-        "realism",
-        "typography",
-        "stylized"
+        "video",
+        "text-to-video",
+        "meta",
+        "muse"
+      ]
+    },
+    "meta/muse-video-2/video-to-video": {
+      "display_name": "Muse Video 2 Video to Video",
+      "category": "video-to-video",
+      "status": "active",
+      "date": "2026-12-15T22:43:31.955Z",
+      "updated_at": "2026-12-16T22:32:04.779Z",
+      "tags": [
+        "video",
+        "video-to-video",
+        "video-editing",
+        "meta",
+        "muse"
       ]
     },
     "microsoft/mai-image-2.7/edit": {
@@ -15231,7 +15375,7 @@
       "category": "image-to-image",
       "status": "active",
       "date": "2026-11-10T08:45:20.825Z",
-      "updated_at": "2026-11-18T03:23:41.471Z",
+      "updated_at": "2026-12-17T04:06:47.602Z",
       "tags": [
         "image-editing",
         "multi-image",
@@ -15267,7 +15411,7 @@
       "category": "text-to-image",
       "status": "active",
       "date": "2026-11-10T08:43:09.319Z",
-      "updated_at": "2026-11-18T03:23:41.469Z",
+      "updated_at": "2026-12-17T04:04:40.538Z",
       "tags": [
         "text-to-image",
         "high-resolution",
@@ -15291,7 +15435,7 @@
       "category": "image-to-video",
       "status": "active",
       "date": "2026-09-02T16:51:51.105Z",
-      "updated_at": "2026-12-08T19:43:38.637Z",
+      "updated_at": "2026-12-18T03:23:42.915Z",
       "tags": [
         "stylized",
         "transform",
@@ -15303,7 +15447,7 @@
       "category": "image-to-video",
       "status": "active",
       "date": "2026-10-09T16:07:15.973Z",
-      "updated_at": "2026-12-10T22:22:15.292Z",
+      "updated_at": "2026-12-18T03:23:42.911Z",
       "tags": [
         "reference-to-video",
         "video-generation",
@@ -15315,7 +15459,7 @@
       "category": "text-to-video",
       "status": "active",
       "date": "2026-09-02T16:44:59.129Z",
-      "updated_at": "2026-12-08T19:44:26.237Z",
+      "updated_at": "2026-12-18T03:23:42.931Z",
       "tags": [
         "stylized",
         "transform",
@@ -15340,7 +15484,7 @@
       "category": "image-to-video",
       "status": "active",
       "date": "2026-09-11T15:56:44.375Z",
-      "updated_at": "2026-12-08T19:51:29.449Z",
+      "updated_at": "2026-12-18T03:23:42.962Z",
       "tags": [
         "stylized",
         "transform",
@@ -15353,6 +15497,14 @@
       "status": "active",
       "date": "2026-09-03T17:02:49.768Z",
       "updated_at": "2026-12-08T19:54:41.508Z",
+      "tags": []
+    },
+    "minimax/h3-max/director/start-session": {
+      "display_name": "H3 Max Director",
+      "category": "worlds",
+      "status": "active",
+      "date": "2026-12-16T16:57:30.052Z",
+      "updated_at": "2026-12-16T19:58:54.317Z",
       "tags": []
     },
     "minimax/h3-max/extend-video": {
@@ -15372,7 +15524,7 @@
       "category": "image-to-video",
       "status": "active",
       "date": "2026-08-23T18:01:01.388Z",
-      "updated_at": "2026-12-08T19:46:50.109Z",
+      "updated_at": "2026-12-18T03:23:43.057Z",
       "tags": [
         "stylized",
         "transform",
@@ -15436,7 +15588,7 @@
       "category": "image-to-video",
       "status": "active",
       "date": "2026-08-29T16:21:32.325Z",
-      "updated_at": "2026-11-25T20:13:18.908Z",
+      "updated_at": "2026-12-18T03:23:43.223Z",
       "tags": [
         "stylized",
         "transform",
@@ -15472,7 +15624,7 @@
       "category": "text-to-video",
       "status": "active",
       "date": "2026-08-23T17:56:01.222Z",
-      "updated_at": "2026-12-10T22:52:47.311Z",
+      "updated_at": "2026-12-18T03:23:43.369Z",
       "tags": [
         "stylized",
         "transform",
@@ -16305,6 +16457,20 @@
         "remove background"
       ]
     },
+    "pixelcut/expand": {
+      "display_name": "Pixelcut Expand",
+      "category": "image-to-image",
+      "status": "active",
+      "date": "2026-12-17T18:14:42.863Z",
+      "updated_at": "2026-12-17T21:54:33.476Z",
+      "tags": [
+        "image",
+        "image-to-image",
+        "outpainting",
+        "image-expansion",
+        "pixelcut"
+      ]
+    },
     "pixelcut/looping-video": {
       "display_name": "Pixelcut Looping Video",
       "category": "image-to-video",
@@ -16911,16 +17077,27 @@
         "image"
       ]
     },
+    "topaz/bit-depth/video": {
+      "display_name": "Topaz Bit Depth Video",
+      "category": "video-to-video",
+      "status": "active",
+      "date": "2026-12-16T01:58:13.957Z",
+      "updated_at": "2026-12-18T16:11:35.771Z",
+      "tags": [
+        "video",
+        "bit-depth",
+        "10-bit"
+      ]
+    },
     "topaz/deblur/video": {
       "display_name": "Topaz Deblur Video",
       "category": "video-to-video",
       "status": "active",
       "date": "2026-08-11T21:08:09.456Z",
-      "updated_at": "2026-12-01T11:00:13.311Z",
+      "updated_at": "2026-12-15T23:18:20.040Z",
       "tags": [
         "deblur",
-        "video",
-        ""
+        "video"
       ]
     },
     "topaz/denoise/image": {
@@ -16939,7 +17116,7 @@
       "category": "video-to-video",
       "status": "active",
       "date": "2026-08-11T20:07:27.747Z",
-      "updated_at": "2026-12-01T10:59:45.240Z",
+      "updated_at": "2026-12-15T23:14:45.795Z",
       "tags": [
         "denoise",
         "video"
@@ -16950,7 +17127,7 @@
       "category": "video-to-video",
       "status": "active",
       "date": "2026-08-11T21:04:41.081Z",
-      "updated_at": "2026-09-05T01:07:15.958Z",
+      "updated_at": "2026-12-15T23:15:54.071Z",
       "tags": [
         "interpolate",
         "video",
@@ -16973,7 +17150,7 @@
       "category": "video-to-video",
       "status": "active",
       "date": "2026-08-11T21:02:27.760Z",
-      "updated_at": "2026-09-05T01:07:15.958Z",
+      "updated_at": "2026-12-16T03:23:45.624Z",
       "tags": [
         "Sdr",
         "video",
@@ -17007,7 +17184,7 @@
       "category": "image-to-image",
       "status": "active",
       "date": "2026-08-11T22:38:56.212Z",
-      "updated_at": "2026-08-31T17:55:19.832Z",
+      "updated_at": "2026-12-15T23:29:41.768Z",
       "tags": [
         "upscale",
         "image"
@@ -17051,7 +17228,7 @@
       "category": "video-to-video",
       "status": "active",
       "date": "2026-08-11T19:55:20.637Z",
-      "updated_at": "2026-12-01T11:00:16.249Z",
+      "updated_at": "2026-12-16T03:23:45.733Z",
       "tags": [
         "upscale",
         "video"
@@ -17062,7 +17239,7 @@
       "category": "video-to-video",
       "status": "active",
       "date": "2026-08-11T19:10:25.098Z",
-      "updated_at": "2026-12-01T11:00:18.162Z",
+      "updated_at": "2026-12-16T23:02:57.836Z",
       "tags": [
         "upscale",
         "video"

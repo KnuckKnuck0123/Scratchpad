@@ -4,7 +4,7 @@ import json
 import math
 
 from PIL import Image
-from studio_models import FLUX_DEV, FLUX_KREA, KREA_3, NANO_BANANA_3, SCHNELL, SEEDANCE_FLASH, SEEDANCE_GLOBAL, TOPAZ_CREATIVE, Z_IMAGE
+from studio_models import FLUX_DEV, FLUX_KREA, KREA_3, MUSE_VIDEO_2, NANO_BANANA_3, SCHNELL, SEEDANCE_FLASH, SEEDANCE_GLOBAL, TOPAZ_CREATIVE, Z_IMAGE
 
 
 LOCAL_OPERATIONS = {"cutout", "export", "compare", "local_upscale", "local_canny"}
@@ -63,6 +63,10 @@ def estimate(graph, input_dir):
         rate = video_rates[endpoint]
         amount = seconds * rate
         basis = f"{seconds}s at Fal's approximate 480p list rate (${rate}/s). Aspect ratio can change the total."
+    elif endpoint == MUSE_VIDEO_2:
+        seconds = int(settings.get("duration", 5))
+        amount = seconds * 0.08
+        basis = f"{seconds}s at Fal's Muse Video 2 list rate ($0.08/s, 720p with native audio)."
     elif endpoint == "fal-ai/trellis-2":
         resolution = settings.get("resolution")
         amount = {512: 0.25, 1024: 0.30, 1536: 0.35}.get(resolution)

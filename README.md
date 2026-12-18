@@ -9,16 +9,16 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](LICENSE)
 [![Platform: Windows & macOS](https://img.shields.io/badge/Platform-Windows%20%7C%20Apple%20Silicon%20macOS-1f6feb.svg)](#quick-install)
 [![ComfyUI Desktop](https://img.shields.io/badge/ComfyUI-Desktop%20Extension-2ea043.svg)](#quick-install)
-[![Models: 1,466 Fal Endpoints](https://img.shields.io/badge/Fal%20Catalog-1%2C466%20Models-8957e5.svg)](#visual-showcase)
+[![Models: 1,478 Fal Endpoints](https://img.shields.io/badge/Fal%20Catalog-1%2C478%20Models-8957e5.svg)](#visual-showcase)
 [![Security: BYOK Keychain](https://img.shields.io/badge/BYOK-OS%20Keychain%20Only-f0883e.svg)](#byok-security--privacy)
 
 </div>
 
 <p align="center">
-  <img src="docs/img/hero-tape-dispenser-lightbox.png" alt="Scratchpad Sketch-to-Render Before/After Wipe on Snip Crab Tape Dispenser" width="100%">
+  <img src="docs/img/scratchpad-promo.gif" alt="Scratchpad Promo Reel — Retro Robot Toy & Modern Pavilion Sketch-to-Render + Meta Muse Video 2" width="100%">
 </p>
 <p align="center">
-  <em>Lined-notebook sketch → industrial design product render inside Scratchpad's Lightbox Before/After wipe — inspectable or exportable to a native ComfyUI graph in one click.</em>
+  <em>Sketch → Render → Video with native audio: Retro Robot Toy &amp; Modern Pavilion generated end-to-end with FLUX 3.1, Nano Banana 3, and Meta Muse Video 2 — inspectable or exportable to a native ComfyUI graph in one click.</em>
 </p>
 
 ---
@@ -31,7 +31,7 @@ Closed node-based AI canvases lock your prompts, media, and pricing behind propr
 | --- | --- | --- |
 | **Pricing & Keys** | Monthly seat fee + token markup | **100% Free & MIT** — bring your own Fal / Gemini / Ollama key at raw provider cost |
 | **Under the Hood** | Black-box proprietary pipelines | **Glass Box:** Click **Open in ComfyUI** on any card or result to inspect and tweak its live LiteGraph workflow |
-| **Model Selection** | Limited curated presets | **1,466 active Fal models** auto-mapped + Google Gemini + Local Ollama + zero-cost local tools |
+| **Model Selection** | Limited curated presets | **1,478 active Fal models** auto-mapped + Google Gemini + Local Ollama + zero-cost local tools |
 | **Credential Storage** | Cloud account / plaintext tokens | **Windows Credential Manager** & **macOS Keychain** — never written to disk or shared bundles |
 | **Portability** | Proprietary cloud lock-in | Portable `.scratchpad.zip` bundles with full visual lineage, masks, 3D GLBs & estimates |
 
@@ -41,6 +41,13 @@ Closed node-based AI canvases lock your prompts, media, and pricing behind propr
 
 ### 1. Sketch → Multi-Model Fan-Out & Comparison Boards
 Start from a quick tablet/mouse drawing, snap a notebook sketch (like the **Snip Crab Tape Dispenser** below), or drop any image straight onto the board. Fan out **FLUX 3.1 Edit**, **Nano Banana 3**, and **Seedream 5.5 Edit** side by side behind a single pre-run cost review (`Run All`), auto-build a `Comparison board`, or wipe live in the **Lightbox**.
+
+<p align="center">
+  <img src="docs/img/hero-tape-dispenser-lightbox.png" alt="Scratchpad Sketch-to-Render Before/After Wipe on Snip Crab Tape Dispenser" width="100%">
+</p>
+<p align="center">
+  <em>Lined-notebook sketch → industrial design product render inside Scratchpad's Lightbox Before/After wipe — inspectable or exportable to a native ComfyUI graph in one click.</em>
+</p>
 
 <table>
   <tr>
@@ -71,7 +78,7 @@ Start from a quick tablet/mouse drawing, snap a notebook sketch (like the **Snip
 Extract architectural geometry passes and physically based textures directly inside your project without spinning up heavy local GPU weights:
 - **Analyze:** `Depth Map` (`Depth Anything V2`, `Marigold V2`), `Material ID Pass` (`SAM 2 Auto-Segment`), and `Detect Elements` (`Florence-2` bounding-box overlays)
 - **Materials:** `PBR Material Pack` & `Extract PBR Maps` (`PATINA PBR`) generating aligned `BASECOLOR`, `NORMAL`, `ROUGHNESS`, `METALNESS`, and `HEIGHT` maps with per-map badges
-- **Interactive 3D GLB & Video:** Turn any isolated subject into a silent MP4 (`Seedance`) or inspect a reconstructed 3D `.glb` mesh (`Trellis 2` / `Meshy`) right in the browser
+- **Interactive 3D GLB & Video:** Turn any concept or isolated subject into 720p video with native stereo audio (`Meta Muse Video 2`) or a silent MP4 (`Seedance`), inspect a reconstructed 3D `.glb` mesh (`Trellis 2` / `Meshy`) right in the browser, download a 1-click `PBR Material Pack` `.zip`, or copy renders straight to your clipboard
 
 <table>
   <tr>

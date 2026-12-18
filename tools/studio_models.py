@@ -8,6 +8,7 @@ KREA_3 = "krea/v3/text-to-image"
 NANO_BANANA_3 = "google/nano-banana-3"
 SEEDANCE_FLASH = "bytedance/seedance-2.5/flash/image-to-video"
 SEEDANCE_GLOBAL = "bytedance/seedance-2.5/image-to-video"
+MUSE_VIDEO_2 = "meta/muse-video-2/image-to-video"
 MESHY = "meshy/v7.1/image-to-3d"
 MESHY_75 = "meshy/v7.5/image-to-3d"
 TOPAZ_CREATIVE = "topaz/upscale/image/creative"
@@ -136,6 +137,7 @@ MODELS = {
     "pbr_extract": PBR_EXTRACT_MODELS,
     "video": {
         "bytedance/seedance-2.5/us/image-to-video": "Seedance 2.5 US",
+        MUSE_VIDEO_2: "Muse Video 2 (Audio)",
         SEEDANCE_FLASH: "Seedance 2.5 Flash",
         SEEDANCE_GLOBAL: "Seedance 2.5 Global",
         "alibaba/wan-3.0/image-to-video": "Wan 3.0",

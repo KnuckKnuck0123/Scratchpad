@@ -217,3 +217,17 @@ def test_cost_review_is_local_and_bound_to_the_selected_graph(tmp_path):
     assert calls[0][1]["extra_data"]["edit_workspace"]["usage"]["estimated_cost_usd"] == 0.25
     with pytest.raises(ValueError, match="fresh cost"):
         workspace.run_reviewed(project, {**request, "quote_token": quote["token"]})
+
+
+def test_muse_video_2_contract_and_cost_estimate(tmp_path):
+    from studio_models import MUSE_VIDEO_2
+    import studio_cost
+
+    contract = studio_media.media_contract({"operation": "video", "endpoint": MUSE_VIDEO_2, "prompt": "Gentle wave"})
+    assert contract["endpoint"] == MUSE_VIDEO_2
+    assert contract["arguments"] == {"duration": 5, "aspect_ratio": "16:9"}
+
+    workspace, project = project_at(tmp_path)
+    quote = workspace.quote(project, {"operation": "video", "endpoint": MUSE_VIDEO_2, "input_stage": "b", "prompt": "Gentle wave"})
+    assert quote["usd"] == pytest.approx(0.40)
+    assert "native audio" in quote["basis"]

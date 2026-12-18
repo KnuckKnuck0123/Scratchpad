@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, build_opener
 
 import certifi
-from studio_models import MESHY, MESHY_75, MODELS, SEEDANCE_FLASH, SEEDANCE_GLOBAL
+from studio_models import MESHY, MESHY_75, MODELS, MUSE_VIDEO_2, SEEDANCE_FLASH, SEEDANCE_GLOBAL
 
 MEDIA_RECIPES = {
     "video": {"endpoint": "bytedance/seedance-2.5/us/image-to-video", "node": "ScratchpadFalRender",
@@ -29,6 +29,8 @@ def media_contract(data, catalog=None):
     endpoint = data.get("endpoint") or contract["endpoint"]
     if operation == "video" and endpoint in (contract["endpoint"], SEEDANCE_FLASH, SEEDANCE_GLOBAL):
         contract = {**contract, "endpoint": endpoint}
+    elif operation == "video" and endpoint == MUSE_VIDEO_2:
+        contract = {**contract, "endpoint": endpoint, "arguments": {"duration": 5, "aspect_ratio": "16:9"}}
     elif operation == "mesh" and endpoint == contract["endpoint"]:
         pass
     elif operation == "mesh" and endpoint in (MESHY, MESHY_75):
