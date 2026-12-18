@@ -322,3 +322,79 @@ def test_root_entrypoint_supports_direct_git_clone_install(tmp_path, monkeypatch
     assert display == {}
     assert Path(web_dir).resolve() == (repo_root / "web/comfy_extension").resolve()
     assert sys.modules["_scratchpad_edit_studio"].REPO.resolve() == repo_root.resolve()
+
+
+def test_detect_comfy_root_supports_comfy_desktop_v2_installations_json(tmp_path, monkeypatch):
+    import install_studio
+
+    installations = tmp_path / "installations.json"
+    older_dir = tmp_path / "OlderComfy"
+    (older_dir / "custom_nodes").mkdir(parents=True)
+    adopted_dir = tmp_path / "AdoptedComfy"
+    (adopted_dir / "custom_nodes").mkdir(parents=True)
+    wrapper_dir = tmp_path / "WrapperInstall"
+    (wrapper_dir / "ComfyUI/custom_nodes").mkdir(parents=True)
+    removed_dir = tmp_path / "RemovedComfy"
+    (removed_dir / "custom_nodes").mkdir(parents=True)
+
+    installations.write_text(
+        json.dumps([
+            {"sourceId": "cloud", "status": "installed", "lastLaunchedAt": 9999},
+            {"sourceId": "standalone", "status": "removed", "installPath": str(removed_dir), "lastLaunchedAt": 8000},
+            {"sourceId": "standalone", "status": "installed", "installPath": str(older_dir), "lastLaunchedAt": 100},
+            {
+                "sourceId": "standalone",
+                "status": "installed",
+                "installPath": str(wrapper_dir),
+                "adoptedBaseDir": str(adopted_dir),
+                "lastLaunchedAt": 500,
+            },
+        ]),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(install_studio, "_desktop_config_paths", lambda: [installations])
+    assert install_studio.detect_comfy_root() == adopted_dir.resolve()
+
+    # Fresh non-adopted v2 install: installPath wraps ComfyUI/ and sibling .venv/bin/python3
+    fresh_install = tmp_path / "FreshInstall"
+    fresh_comfy = fresh_install / "ComfyUI"
+    (fresh_comfy / "custom_nodes").mkdir(parents=True)
+    sibling_py = fresh_install / ".venv/bin/python3"
+    sibling_py.parent.mkdir(parents=True)
+    sibling_py.write_text("", encoding="utf-8")
+
+    installations.write_text(
+        json.dumps([
+            {"sourceId": "standalone", "status": "installed", "installPath": str(fresh_install), "lastLaunchedAt": 1000},
+        ]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(install_studio.sys, "platform", "darwin")
+    detected = install_studio.detect_comfy_root()
+    assert detected == fresh_comfy.resolve()
+    assert install_studio.detect_python(detected) == sibling_py.resolve()
+
+
+def test_find_uv_checks_comfy_desktop_v2_bundle_paths(tmp_path, monkeypatch):
+    import install_studio
+
+    monkeypatch.setattr(install_studio.sys, "platform", "darwin")
+    darwin_paths = [str(p) for p in install_studio._bundled_uv_paths()]
+    assert "/Applications/Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv" in darwin_paths
+
+    fake_uv = tmp_path / "Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv"
+    fake_uv.parent.mkdir(parents=True)
+    fake_uv.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(install_studio.shutil, "which", lambda name: None)
+    monkeypatch.setattr(install_studio, "_bundled_uv_paths", lambda: [tmp_path / "missing/uv", fake_uv])
+    assert install_studio._find_uv() == str(fake_uv)
+
+
+def test_install_command_avoids_clt_popup_and_supports_comfy_desktop_v2():
+    script = (Path(__file__).resolve().parents[1] / "install.command").read_text(encoding="utf-8")
+    assert "Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/python3" in script
+    assert "Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv" in script
+    assert "xcode-select -p" in script
+    assert "install_studio.detect_comfy_root()" in script

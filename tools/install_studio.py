@@ -30,29 +30,68 @@ def is_valid_comfy_root(path):
 def _desktop_config_paths():
     if sys.platform == "win32":
         roots = [os.environ.get("APPDATA"), os.environ.get("LOCALAPPDATA")]
-        return [Path(r) / "ComfyUI/config.json" for r in roots if r]
+        paths = []
+        for r in roots:
+            if r:
+                base = Path(r)
+                paths.extend([
+                    base / "Comfy Desktop/installations.json",
+                    base / "ComfyUI/config.json",
+                ])
+        return paths
     if sys.platform == "darwin":
-        return [Path.home() / "Library/Application Support/ComfyUI/config.json"]
-    return [Path.home() / ".config/ComfyUI/config.json"]
+        return [
+            Path.home() / "Library/Application Support/Comfy Desktop/installations.json",
+            Path.home() / "Library/Application Support/ComfyUI/config.json",
+        ]
+    return [
+        Path.home() / ".config/Comfy Desktop/installations.json",
+        Path.home() / ".config/ComfyUI/config.json",
+    ]
+
+
+def _read_config_paths(config_path):
+    try:
+        if not config_path.is_file():
+            return []
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if isinstance(data, dict):
+        base = data.get("basePath")
+        if isinstance(base, str) and base.strip():
+            return [Path(base).expanduser()]
+        return []
+    if isinstance(data, list):
+        entries = [
+            entry for entry in data
+            if isinstance(entry, dict)
+            and entry.get("sourceId") != "cloud"
+            and entry.get("status", "installed") == "installed"
+        ]
+        entries.sort(key=lambda entry: entry.get("lastLaunchedAt") or 0, reverse=True)
+        paths = []
+        for entry in entries:
+            adopted = entry.get("adoptedBaseDir")
+            if isinstance(adopted, str) and adopted.strip():
+                paths.append(Path(adopted).expanduser())
+            install_path = entry.get("installPath")
+            if isinstance(install_path, str) and install_path.strip():
+                root = Path(install_path).expanduser()
+                paths.extend([root / "ComfyUI", root])
+        return paths
+    return []
 
 
 def _read_config_base_path(config_path):
-    try:
-        if config_path.is_file():
-            data = json.loads(config_path.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and isinstance(data.get("basePath"), str) and data["basePath"].strip():
-                return Path(data["basePath"]).expanduser()
-    except (OSError, ValueError):
-        pass
-    return None
+    paths = _read_config_paths(config_path)
+    return paths[0] if paths else None
 
 
 def detect_comfy_root():
     candidates = []
     for cfg in _desktop_config_paths():
-        base = _read_config_base_path(cfg)
-        if base:
-            candidates.append(base)
+        candidates.extend(_read_config_paths(cfg))
     candidates.extend([
         Path.home() / "Documents/ComfyUI",
         Path.home() / "ComfyUI",
@@ -76,8 +115,9 @@ def detect_python(comfy_root):
     else:
         candidates = (
             root / ".venv/bin/python",
-            root.parent / ".venv/bin/python",
             root / ".venv/bin/python3",
+            root.parent / ".venv/bin/python",
+            root.parent / ".venv/bin/python3",
         )
     for candidate in candidates:
         if candidate.is_file():
@@ -85,16 +125,31 @@ def detect_python(comfy_root):
     return None
 
 
+def _bundled_uv_paths():
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        programs = Path(os.environ["LOCALAPPDATA"]) / "Programs"
+        return [
+            programs / "Comfy Desktop/resources/bootstrap-python/Scripts/uv.exe",
+            programs / "Comfy Desktop/resources/uv/win/uv.exe",
+            programs / "@comfyorgcomfyui-electron/resources/uv/win/uv.exe",
+        ]
+    if sys.platform == "darwin":
+        return [
+            Path("/Applications/Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv"),
+            Path("/Applications/Comfy Desktop.app/Contents/Resources/uv/macos/uv"),
+            Path("/Applications/ComfyUI.app/Contents/Resources/bootstrap-python/bin/uv"),
+            Path("/Applications/ComfyUI.app/Contents/Resources/uv/macos/uv"),
+            Path.home() / "Applications/Comfy Desktop.app/Contents/Resources/bootstrap-python/bin/uv",
+            Path.home() / "Applications/ComfyUI.app/Contents/Resources/uv/macos/uv",
+        ]
+    return []
+
+
 def _find_uv():
     found = shutil.which("uv")
     if found:
         return found
-    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
-        bundled = Path(os.environ["LOCALAPPDATA"]) / "Programs/@comfyorgcomfyui-electron/resources/uv/win/uv.exe"
-        if bundled.is_file():
-            return str(bundled)
-    if sys.platform == "darwin":
-        bundled = Path("/Applications/ComfyUI.app/Contents/Resources/uv/macos/uv")
+    for bundled in _bundled_uv_paths():
         if bundled.is_file():
             return str(bundled)
     return None
