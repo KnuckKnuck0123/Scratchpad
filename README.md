@@ -108,11 +108,11 @@ Extract architectural geometry passes and physically based textures directly ins
 
 ### Option 1 — 1-Click Installer (Recommended for Windows & macOS)
 
-1. Download **`scratchpad-v1.0.0-beta.1.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
+1. Download **`scratchpad-v1.0.0-beta.2.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
 2. Double-click the setup script for your OS:
    - **Windows:** double-click **`install.bat`**
    - **macOS (Apple Silicon):** double-click **`install.command`** *(if Gatekeeper asks, right-click → **Open**)*
-3. The script automatically finds your ComfyUI Desktop folder, installs `fal-client` + `certifi` into ComfyUI's Python environment, and installs Scratchpad into `custom_nodes/scratchpad`.
+3. The script automatically detects **ComfyUI Desktop v2 & v1** (or lets you drag-and-drop a custom ComfyUI folder), installs `fal-client` + `certifi` into ComfyUI's `.venv`, deploys Scratchpad into `custom_nodes/scratchpad`, and verifies imports cleanly.
 4. Restart **ComfyUI Desktop**, click **Scratchpad** in the sidebar → **Open Scratchpad**.
 
 ### Option 2 — ComfyUI Manager (`Install via Git URL`)
@@ -127,12 +127,12 @@ Extract architectural geometry passes and physically based textures directly ins
 
 Windows (PowerShell):
 ```powershell
-& 'C:\path\to\ComfyUI\.venv\Scripts\python.exe' .\tools\install_studio.py --install-deps
+& 'C:\path\to\ComfyUI\.venv\Scripts\python.exe' .\tools\install_studio.py --install-deps --verify
 ```
 
 macOS (Terminal):
 ```sh
-"$HOME/Documents/ComfyUI/.venv/bin/python" ./tools/install_studio.py --install-deps
+"$HOME/Documents/ComfyUI/.venv/bin/python" ./tools/install_studio.py --install-deps --verify
 ```
 
 Pass `--comfy-root <path>` if your ComfyUI folder is in a custom location.
@@ -156,13 +156,12 @@ Scratchpad is built **local-first for studio & classroom environments**:
 
 ---
 
-## Documentation & Companion Pack
+## Documentation
 
 - [**Tester Beta Setup & Sharing Guide**](docs/SCRATCHPAD_BETA.md)
 - [**Studio Canvas & Recipes Reference**](docs/STUDIO_CANVAS.md)
 - [**Product Roadmap (v1.0 → v2.0)**](docs/ROADMAP.md)
 - [**Developer / Agent Guide**](AGENTS.md)
-- **Companion Native Node Pack:** Looking for standalone ComfyUI JSON workflows without the canvas UI? Check out [`comfyui-fal-workflows`](https://github.com/KnuckKnuck0123/comfyui-fal-workflows).
 
 ---
 

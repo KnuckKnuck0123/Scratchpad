@@ -7,7 +7,7 @@ Scratchpad is a ComfyUI Desktop extension (`custom_nodes/scratchpad`). Before co
 ### Easiest (1-Click Setup)
 
 1. Install [ComfyUI Desktop](https://github.com/Comfy-Org/Comfy-Desktop) and start it once so its Python environment is initialized, then close it.
-2. Extract the Scratchpad release ZIP (`scratchpad-v1.0.0-beta.1.zip`):
+2. Extract the Scratchpad release ZIP (`scratchpad-v1.0.0-beta.2.zip`):
    - **Windows:** double-click **`install.bat`**
    - **macOS (Apple Silicon):** double-click **`install.command`** *(right-click → **Open** on first run)*
 3. Restart ComfyUI Desktop, click **Scratchpad** in the sidebar, and choose **Open Scratchpad**.
@@ -21,7 +21,7 @@ Windows (PowerShell):
 ```powershell
 $comfy = 'C:\path\to\ComfyUI'
 $python = "$comfy\.venv\Scripts\python.exe"
-& $python .\tools\install_studio.py --install-deps --comfy-root $comfy
+& $python .\tools\install_studio.py --install-deps --verify --comfy-root $comfy
 ```
 
 macOS (Apple Silicon Terminal):
@@ -29,10 +29,10 @@ macOS (Apple Silicon Terminal):
 ```sh
 comfy="$HOME/Documents/ComfyUI"
 python="$comfy/.venv/bin/python"
-"$python" ./tools/install_studio.py --install-deps --comfy-root "$comfy"
+"$python" ./tools/install_studio.py --install-deps --verify --comfy-root "$comfy"
 ```
 
-> On macOS & Windows ComfyUI Desktop, `install_studio.py` auto-detects `config.json` (so `--comfy-root` is optional) and accepts either a standalone folder containing `main.py` or a ComfyUI Desktop user folder containing `custom_nodes/`.
+> Both **ComfyUI Desktop v2** (`Comfy Desktop/installations.json`, nested `ComfyUI/` folder, bundled `uv`) and **ComfyUI Desktop v1** (`config.json`) are auto-detected by `install.bat`, `install.command`, and `install_studio.py`, with a drag-and-drop folder prompt if ComfyUI lives in a custom path. `install_studio.py` accepts either a standalone folder containing `main.py` or a ComfyUI Desktop user folder containing `custom_nodes/`.
 
 `install_studio.py` installs Scratchpad into `custom_nodes/scratchpad` (replacing any legacy `custom_nodes/grw-edit-studio` folder while keeping your saved projects intact).
 
