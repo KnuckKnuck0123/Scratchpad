@@ -15,10 +15,10 @@
 </div>
 
 <p align="center">
-  <img src="docs/img/scratchpad-promo.gif" alt="Scratchpad Promo Reel — Retro Robot Toy, Live Canvas Demo & Miniature Ramen Lightbulb with Meta Muse Video 2" width="100%">
+  <img src="docs/img/scratchpad-promo.gif" alt="Scratchpad Launch Reel — Bring Your Own API Key: Retro Robot Toy, Pickle Planet Chair Branching & 3D, and Miniature Ramen Lightbulb" width="100%">
 </p>
 <p align="center">
-  <em>Sketch → Live Canvas → Video with native audio: Retro Robot Toy, Scratchpad's node graph &amp; 3D GLB viewer, and a Miniature Ramen Shop inside an Edison lightbulb — generated end-to-end with FLUX 3.1 and Meta Muse Video 2.</em>
+  <em>Start with a sketch → Branch into anything → Bring it to life with native audio. Retro Robot Toy, Pickle Planet Lounge Chair (multi-model branching + 3D GLB), and a Miniature Ramen Lightbulb — powered by your own API key and openable in ComfyUI in one click.</em>
 </p>
 
 ---
