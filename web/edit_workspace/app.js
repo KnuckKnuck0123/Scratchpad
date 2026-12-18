@@ -84,7 +84,6 @@ function hydrateStaticIcons() {
   const specs = [
     ["projects-open", "layers", savedCount > 0 ? "Projects (" + savedCount + ")" : "Projects", 14],
     ["header-save-project", "check", "Save", 14],
-    ["pavilion-sample", "image", "Pavilion sketch", 14],
     ["scratch-pen", "pen", "Pen", 14],
     ["scratch-eraser", "eraser", "Eraser", 14],
     ["scratch-undo", "undo", "Undo", 14],
@@ -102,6 +101,7 @@ function hydrateStaticIcons() {
     ["toolbar-fanout", "columns", "Fan Out", 14],
     ["toolbar-run-all", "sparkles", "Run All", 14],
     ["source-fanout", "columns", "Compare Models…", 14],
+    ["lightbox-copy", "clipboard", "Copy image", 14],
     ["lightbox-download", "download", "Download", 14],
     ["lightbox-send", "send", "Send to node…", 14],
     ["lightbox-comfy", "comfy", "Open in ComfyUI", 14],
@@ -381,8 +381,8 @@ function controls() {
     button.disabled = !project || busy || (!!selector && !selectedModelAvailable(selector));
   });
   for (const id of Object.keys(coreModelOperations)) $(id).disabled = busy || !project;
-  for (const id of ["pick-a", "pick-b", "use-source", "source-fanout", "mask-open", "selected-video", "selected-mesh", "selected-send", "projects", "sample", "pavilion-sample", "tidy-canvas", "freeform-toggle", "toolbar-fanout"]) {
-    if ($(id)) $(id).disabled = busy || (!project && !["projects", "sample", "pavilion-sample"].includes(id));
+  for (const id of ["pick-a", "pick-b", "use-source", "source-fanout", "mask-open", "selected-video", "selected-mesh", "selected-send", "projects", "sample", "starter-sketch-select", "tidy-canvas", "freeform-toggle", "toolbar-fanout"]) {
+    if ($(id)) $(id).disabled = busy || (!project && !["projects", "sample", "starter-sketch-select"].includes(id));
   }
   document.querySelectorAll(".open-comfy-btn").forEach((button) => {
     button.disabled = !project || busy;
@@ -1171,18 +1171,48 @@ $("sample").onclick = guarded(async () => {
   const next = await api("sample", {});
   await listProjects(); await openProject(next);
 });
-if ($("pavilion-sample")) {
-  $("pavilion-sample").onclick = guarded(async () => {
-    if (typeof loadPavilionSketchOnCanvas === "function") {
+if ($("starter-sketch-select")) {
+  $("starter-sketch-select").onchange = guarded(async () => {
+    const choice = $("starter-sketch-select").value;
+    $("starter-sketch-select").value = "";
+    if (!choice) return;
+    if (choice === "crab-dispenser" && typeof loadCrabDispenserSketchOnCanvas === "function") {
+      await loadCrabDispenserSketchOnCanvas();
+      return;
+    }
+    if (choice === "robot-toy" && typeof loadRobotToySketchOnCanvas === "function") {
+      await loadRobotToySketchOnCanvas();
+      return;
+    }
+    if (choice === "pavilion" && typeof loadPavilionSketchOnCanvas === "function") {
       await loadPavilionSketchOnCanvas();
       return;
     }
-    await saveCanvas();
-    const next = await api("pavilion-sketch", {});
-    await listProjects();
-    await openProject(next);
   });
 }
+
+window.copyImageToClipboard = async function (imageUrl) {
+  if (!navigator.clipboard || typeof navigator.clipboard.write !== "function" || typeof ClipboardItem !== "function") {
+    throw new Error("Clipboard image copy is not available in this browser context.");
+  }
+  const response = await fetch(imageUrl);
+  if (!response.ok) throw new Error("Could not read image for clipboard copy.");
+  const rawBlob = await response.blob();
+  let pngBlob = rawBlob;
+  if (rawBlob.type !== "image/png") {
+    const bitmap = await createImageBitmap(rawBlob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d").drawImage(bitmap, 0, 0);
+    if (typeof bitmap.close === "function") bitmap.close();
+    pngBlob = await new Promise((resolve, reject) =>
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not encode PNG."))), "image/png")
+    );
+  }
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+  if (typeof showStatus === "function") showStatus("Copied image to clipboard.");
+};
 
 function coreModelFor(operation) {
   const modelOperation = operation === "remove" ? "edit" : operation;
@@ -1906,13 +1936,27 @@ function openLightbox(stage, beforeStage = null) {
 
   $("lightbox-download").href = media(afterStage.file);
   $("lightbox-download").download = afterStage.file || "image.png";
-  const canSend = (afterStage.media_type || "image") === "image" && afterStage.operation !== "segment";
+  const isImg = (afterStage.media_type || "image") === "image";
+  if ($("lightbox-copy")) $("lightbox-copy").hidden = !isImg;
+  const canSend = isImg && afterStage.operation !== "segment";
   $("lightbox-send").hidden = !canSend;
   $("lightbox-comfy").hidden = !afterStage.id || afterStage.id === "source";
   $("lightbox-dialog").showModal();
 }
 if ($("lightbox-slider")) $("lightbox-slider").oninput = updateLightboxComparison;
 if ($("lightbox-close")) $("lightbox-close").onclick = () => $("lightbox-dialog").close();
+if ($("lightbox-copy")) {
+  $("lightbox-copy").onclick = guarded(async () => {
+    const st = lightboxState?.stage;
+    if (!st?.file) return;
+    await window.copyImageToClipboard(media(st.file));
+    const btn = $("lightbox-copy");
+    if (typeof setButtonContent === "function") {
+      setButtonContent(btn, "check", "Copied!", 14);
+      setTimeout(() => setButtonContent(btn, "clipboard", "Copy image", 14), 1200);
+    }
+  });
+}
 if ($("lightbox-send")) {
   $("lightbox-send").onclick = () => {
     const st = lightboxState?.stage;

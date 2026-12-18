@@ -44,7 +44,12 @@
 <main id="scratchpad" aria-label="Scratchpad">
   <div class="scratch-tools" role="group" aria-label="Sketch tools">
     <button id="scratch-import">Open image</button>
-    <button id="pavilion-sample" type="button">Pavilion sketch</button>
+    <select id="starter-sketch-select" class="starter-sketch-select" aria-label="Load a starter sketch">
+      <option value="">Starter sketches…</option>
+      <option value="crab-dispenser">Crab Tape Dispenser (Product)</option>
+      <option value="robot-toy">Retro Robot Toy (3D / Character)</option>
+      <option value="pavilion">Modern Pavilion (Architecture)</option>
+    </select>
     <input id="scratch-file" type="file" accept="image/*" hidden>
     <span class="tool-sep" aria-hidden="true"></span>
     <button id="scratch-pen" aria-pressed="true">Pen</button>
@@ -62,7 +67,7 @@
   <div id="scratch-surface">
     <div id="scratch-sheet">
       <canvas id="scratch-canvas" width="1024" height="768" aria-label="Drawing canvas"></canvas>
-      <span id="scratch-empty">Draw a sketch, drop an image, or click “Pavilion sketch” above</span>
+      <span id="scratch-empty">Draw a sketch, drop/paste an image, or pick a Starter sketch above</span>
     </div>
   </div>
   <section id="workshop-templates" class="workshop-templates" aria-label="Starter templates" hidden></section>
@@ -362,6 +367,7 @@
   <div class="lightbox-footer">
     <span id="lightbox-meta" class="recipe-meta"></span>
     <div class="row">
+      <button id="lightbox-copy" type="button">Copy image</button>
       <a id="lightbox-download" class="button" download>Download</a>
       <button id="lightbox-send" type="button">Send to node…</button>
       <button id="lightbox-comfy" type="button" class="primary-btn">Open in ComfyUI</button>

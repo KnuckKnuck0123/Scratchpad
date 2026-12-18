@@ -713,9 +713,11 @@ p {
   font-size: 12px;
 }
 
-.card-actions button:not(.primary-btn) {
+.card-actions button:not(.primary-btn),
+.card-actions a.button {
   padding: 7px 9px;
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .card-status-line {
@@ -1103,6 +1105,25 @@ canvas {
 .scratch-tools button {
   padding: 5px 9px;
   font-size: 12px;
+}
+
+.starter-sketch-select {
+  display: inline-block;
+  width: auto;
+  max-width: 210px;
+  margin: 0;
+  padding: 5px 24px 5px 9px;
+  font-size: 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--btn);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+}
+
+.starter-sketch-select:hover:not(:disabled) {
+  background-color: var(--btn-hover);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 #scratch-restore:disabled {

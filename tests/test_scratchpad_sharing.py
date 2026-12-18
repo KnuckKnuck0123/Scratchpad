@@ -444,3 +444,61 @@ def test_desktop_v2_last_session_standalone_uv_and_windows_ps1_bundle(tmp_path, 
         names = set(bundle.namelist())
         assert {"tools/install_windows.ps1", "install.bat", "install.command"}.issubset(names)
         assert (bundle.getinfo("install.command").external_attr >> 16) & 0o111 == 0o111
+
+
+def test_export_pbr_pack_names_maps_cleanly_and_excludes_secrets(tmp_path):
+    from studio_bundles import export_pbr_pack
+    import base64
+
+    workspace = Workspace(tmp_path / "src", "http://localhost")
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (120, 140, 160)).save(buf, format="PNG")
+    project = workspace.create({"image": base64.b64encode(buf.getvalue()).decode(), "name": "Concrete Study"})
+    folder = workspace.path(project["id"])
+    (folder / "config.ini").write_text("FAL_KEY=secret", encoding="utf-8")
+
+    recipe_id = "recipe-" + str(uuid.uuid4())
+    other_id = "recipe-" + str(uuid.uuid4())
+    maps = [
+        ("m1", "BASECOLOR"),
+        ("m2", "BASECOLOR"),
+        ("m3", "NORMAL"),
+        ("m4", "ROUGHNESS"),
+        ("m5", "METALNESS"),
+        ("m6", "HEIGHT"),
+    ]
+    project["stages"] = []
+    for sid, map_type in maps:
+        (folder / f"{sid}.png").write_bytes(buf.getvalue())
+        project["stages"].append({
+            "id": sid,
+            "operation": "pbr_extract",
+            "file": f"{sid}.png",
+            "recipe_id": recipe_id,
+            "batch_id": "batch-latest",
+            "map_type": map_type,
+        })
+    (folder / "other.png").write_bytes(buf.getvalue())
+    project["stages"].append({
+        "id": "other",
+        "operation": "pbr_extract",
+        "file": "other.png",
+        "recipe_id": other_id,
+        "batch_id": "batch-other",
+        "map_type": "NORMAL",
+    })
+
+    archive = io.BytesIO()
+    pack_name, count = export_pbr_pack(folder, project, recipe_id, archive)
+    assert pack_name == "concrete_study-pbr-pack.zip"
+    assert count == 6
+    with ZipFile(archive) as bundle:
+        assert sorted(bundle.namelist()) == [
+            "concrete_study_basecolor_1.png",
+            "concrete_study_basecolor_2.png",
+            "concrete_study_height.png",
+            "concrete_study_metalness.png",
+            "concrete_study_normal.png",
+            "concrete_study_roughness.png",
+        ]
+        assert not any("config.ini" in n or "project.json" in n for n in bundle.namelist())

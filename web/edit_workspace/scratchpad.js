@@ -234,6 +234,7 @@
 
   const importImage = change(async (file) => {
     if (!file) return;
+    window.activeStarterSketch = null;
     if (file.size > 24 * 1024 * 1024) throw new Error("Choose an image under 24 MB.");
     pushStrokeHistory();
     const previous = ink ? await png() : null;
@@ -246,6 +247,7 @@
   $("scratch-file").onchange = async () => {
     const file = $("scratch-file").files[0];
     $("scratch-file").value = "";
+    window.activeStarterSketch = null;
     await importImage(file);
   };
   $("scratchpad").ondragover = (event) => {
@@ -285,6 +287,7 @@
   $("scratch-clear").onclick = change(async () => {
     pushStrokeHistory();
     cleared = await png();
+    window.activeStarterSketch = null;
     resetPaper();
     ink = false;
     persist();
@@ -487,8 +490,218 @@
 
     ink = true;
     if (previous) cleared = previous;
+    window.activeStarterSketch = {
+      id: "pavilion",
+      name: "Pavilion Sketch",
+      prompt: "Architectural daylight render with natural timber, board-formed concrete, and soft reflections over a calm pool",
+    };
     persist();
     status.textContent = "Pavilion sketch loaded. Draw edits, click Sketch to Render →, or pick a Starter template below.";
+  });
+
+  window.loadCrabDispenserSketchOnCanvas = change(async () => {
+    pushStrokeHistory();
+    const previous = ink ? await png() : null;
+    resetPaper(1024, 768);
+    brush.clearRect(0, 0, canvas.width, canvas.height);
+    brush.globalCompositeOperation = "source-over";
+    brush.lineCap = "round";
+    brush.lineJoin = "round";
+
+    // Subtle ruled notebook lines
+    brush.strokeStyle = "#ededed";
+    brush.lineWidth = 1;
+    for (let y = 96; y <= 696; y += 36) {
+      brush.beginPath();
+      brush.moveTo(48, y);
+      brush.lineTo(976, y);
+      brush.stroke();
+    }
+
+    // Ground table shadow ticks
+    brush.strokeStyle = "#b8b8b8";
+    brush.lineWidth = 1.6;
+    brush.beginPath();
+    brush.moveTo(240, 622);
+    brush.lineTo(790, 622);
+    brush.stroke();
+
+    // Main curved crab-shell tape dispenser body
+    brush.strokeStyle = "#181818";
+    brush.lineWidth = 3.2;
+    brush.beginPath();
+    brush.moveTo(286, 444);
+    brush.quadraticCurveTo(320, 310, 492, 294);
+    brush.quadraticCurveTo(548, 224, 594, 174);
+    brush.quadraticCurveTo(612, 250, 588, 306);
+    brush.quadraticCurveTo(712, 330, 742, 412);
+    brush.quadraticCurveTo(754, 456, 704, 474);
+    brush.quadraticCurveTo(682, 514, 608, 536);
+    brush.lineTo(352, 536);
+    brush.quadraticCurveTo(288, 520, 286, 444);
+    brush.stroke();
+
+    // Concentric tape roll hub & metallic core
+    for (const [r, w, c] of [[86, 2.8, "#1c1c1c"], [68, 1.8, "#4a4a4a"], [44, 2.2, "#1c1c1c"], [20, 1.6, "#666666"]]) {
+      brush.strokeStyle = c;
+      brush.lineWidth = w;
+      brush.beginPath();
+      brush.arc(466, 424, r, 0, Math.PI * 2);
+      brush.stroke();
+    }
+
+    // Snippy pincer nose & stainless serrated cutter teeth
+    brush.strokeStyle = "#181818";
+    brush.lineWidth = 2.6;
+    brush.beginPath();
+    brush.moveTo(646, 378);
+    brush.quadraticCurveTo(748, 366, 768, 412);
+    brush.lineTo(664, 420);
+    brush.stroke();
+    brush.beginPath();
+    for (let x = 672; x <= 748; x += 12) {
+      brush.moveTo(x, 418);
+      brush.lineTo(x + 6, 434);
+      brush.lineTo(x + 12, 418);
+    }
+    brush.stroke();
+
+    // Tape strip peeling toward cutter
+    brush.strokeStyle = "#555555";
+    brush.lineWidth = 1.6;
+    brush.beginPath();
+    brush.moveTo(540, 382);
+    brush.lineTo(694, 416);
+    brush.stroke();
+
+    // Three stubby crab feet
+    brush.strokeStyle = "#181818";
+    brush.lineWidth = 2.8;
+    for (const fx of [366, 476, 594]) {
+      brush.beginPath();
+      brush.moveTo(fx, 536);
+      brush.lineTo(fx - 12, 608);
+      brush.lineTo(fx + 28, 608);
+      brush.lineTo(fx + 36, 536);
+      brush.stroke();
+    }
+
+    // Contour highlights
+    brush.strokeStyle = "#888888";
+    brush.lineWidth = 1.4;
+    brush.beginPath();
+    brush.moveTo(352, 344);
+    brush.quadraticCurveTo(444, 308, 520, 316);
+    brush.stroke();
+
+    ink = true;
+    if (previous) cleared = previous;
+    window.activeStarterSketch = {
+      id: "crab-dispenser",
+      name: "Crab Tape Dispenser",
+      prompt: "Industrial design studio product photograph of a playful desktop tape dispenser shaped like a crab, glossy teal anodized metal body, brushed brass tape hub, stainless serrated cutter, soft cyclorama lighting, crisp reflections",
+    };
+    persist();
+    status.textContent = "Crab Tape Dispenser sketch loaded. Draw edits or click Sketch to Render →";
+  });
+
+  window.loadRobotToySketchOnCanvas = change(async () => {
+    pushStrokeHistory();
+    const previous = ink ? await png() : null;
+    resetPaper(1024, 768);
+    brush.clearRect(0, 0, canvas.width, canvas.height);
+    brush.globalCompositeOperation = "source-over";
+    brush.lineCap = "round";
+    brush.lineJoin = "round";
+
+    const roundRect = (x, y, w, h, r, color = "#181818", width = 3) => {
+      brush.strokeStyle = color;
+      brush.lineWidth = width;
+      brush.beginPath();
+      brush.roundRect(x, y, w, h, r);
+      brush.stroke();
+    };
+
+    // Soft studio horizon & pedestal shadow
+    brush.strokeStyle = "#d0d0d0";
+    brush.lineWidth = 1.2;
+    brush.beginPath();
+    brush.moveTo(140, 616);
+    brush.lineTo(884, 616);
+    brush.stroke();
+    brush.strokeStyle = "#9c9c9c";
+    brush.lineWidth = 1.6;
+    brush.beginPath();
+    brush.ellipse(512, 634, 152, 18, 0, 0, Math.PI * 2);
+    brush.stroke();
+
+    // Antenna
+    brush.strokeStyle = "#181818";
+    brush.lineWidth = 2.8;
+    brush.beginPath();
+    brush.moveTo(512, 196);
+    brush.quadraticCurveTo(512, 148, 534, 134);
+    brush.stroke();
+    brush.beginPath();
+    brush.arc(542, 128, 12, 0, Math.PI * 2);
+    brush.stroke();
+
+    // Rounded CRT head + visor
+    roundRect(392, 196, 240, 156, 36, "#181818", 3.2);
+    roundRect(418, 224, 188, 96, 22, "#242424", 2.4);
+    // Friendly visor eyes + smile arc
+    for (const ex of [468, 556]) {
+      brush.beginPath();
+      brush.arc(ex, 266, 13, 0, Math.PI * 2);
+      brush.stroke();
+    }
+    brush.beginPath();
+    brush.arc(512, 286, 22, 0.25, Math.PI - 0.25);
+    brush.stroke();
+    // Ear bolts
+    roundRect(368, 250, 24, 48, 8, "#181818", 2.6);
+    roundRect(632, 250, 24, 48, 8, "#181818", 2.6);
+
+    // Neck collar & torso
+    roundRect(474, 352, 76, 22, 6, "#444444", 2.2);
+    roundRect(408, 374, 208, 154, 28, "#181818", 3.2);
+    // Chest control dial + badge
+    roundRect(442, 408, 140, 74, 14, "#555555", 2);
+    brush.strokeStyle = "#181818";
+    brush.lineWidth = 2.2;
+    brush.beginPath();
+    brush.arc(482, 445, 18, 0, Math.PI * 2);
+    brush.moveTo(520, 434);
+    brush.lineTo(562, 434);
+    brush.moveTo(520, 456);
+    brush.lineTo(552, 456);
+    brush.stroke();
+
+    // Articulated arms & pinch hands
+    roundRect(334, 396, 54, 108, 22, "#181818", 2.8);
+    roundRect(636, 396, 54, 108, 22, "#181818", 2.8);
+    brush.beginPath();
+    brush.arc(361, 518, 16, 0.4, Math.PI * 2 - 0.4);
+    brush.stroke();
+    brush.beginPath();
+    brush.arc(663, 518, 16, 0.4, Math.PI * 2 - 0.4);
+    brush.stroke();
+
+    // Chunky legs & boots
+    roundRect(436, 528, 52, 60, 10, "#181818", 2.8);
+    roundRect(536, 528, 52, 60, 10, "#181818", 2.8);
+    roundRect(422, 584, 76, 44, 16, "#181818", 3.2);
+    roundRect(526, 584, 76, 44, 16, "#181818", 3.2);
+
+    ink = true;
+    if (previous) cleared = previous;
+    window.activeStarterSketch = {
+      id: "robot-toy",
+      name: "Retro Robot Toy",
+      prompt: "Collectible designer vinyl desktop robot toy on a clean studio cyclorama, matte warm cream and coral accent finish, glossy dark visor, subtle chamfered seams, soft three-point product lighting, 3D-ready centered subject",
+    };
+    persist();
+    status.textContent = "Retro Robot Toy sketch loaded. Draw edits or click Sketch to Render →";
   });
 
   const saveDialog = $("scratch-save-dialog");
@@ -509,14 +722,20 @@
     changing = true;
     update();
     try {
+      const starter = window.activeStarterSketch;
       const saved = await api("create", {
-        name: "Sketch study",
+        name: starter?.name || "Sketch study",
         image: exportWhiteBackedPng(),
         draft: true,
       });
       await listProjects();
       await openProject(saved);
-      await addRecipe(def);
+      const created = await addRecipe(def);
+      if (created && starter?.prompt) {
+        created.prompt = starter.prompt;
+        renderRecipeCards();
+        await saveCanvas();
+      }
     } finally {
       changing = false;
       update();

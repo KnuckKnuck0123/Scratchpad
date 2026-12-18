@@ -26,7 +26,7 @@ else:
 sys.path.insert(0, str(REPO / "tools"))
 from edit_workspace import Workspace, LOCK, WEB
 from studio_models import OPERATION_CATEGORY, available_models
-from studio_bundles import MAX_BUNDLE, export_bundle, import_bundle
+from studio_bundles import MAX_BUNDLE, export_bundle, export_pbr_pack, import_bundle
 from studio_credentials import FalCredentials, ProviderRegistry, verify_key
 from scratchpad_nodes import node_classes
 
@@ -229,6 +229,42 @@ def write_project_bundle(project_id, target):
         project = workspace.read(project_id)
         export_bundle(workspace.path(project_id), project, target)
         return re.sub(r"[^A-Za-z0-9_-]+", "-", project["name"]).strip("-")[:80] or "Scratchpad-project"
+
+
+def write_pbr_pack(project_id, recipe_id, batch_id, target):
+    with LOCK:
+        project = workspace.read(project_id)
+        pack_name, _ = export_pbr_pack(workspace.path(project_id), project, recipe_id, target, batch_id=batch_id)
+        return pack_name
+
+
+@routes.get("/edit-workspace/pbr-pack")
+async def pbr_pack_export(request):
+    with tempfile.TemporaryDirectory(prefix="scratchpad-pbr-") as temporary:
+        target = Path(temporary) / "pbr-pack.zip"
+        try:
+            require_local(request)
+            name = await asyncio.to_thread(
+                write_pbr_pack,
+                request.query["id"],
+                request.query["recipe"],
+                request.query.get("batch") or None,
+                target,
+            )
+        except Exception as error:
+            return web.json_response({"error": str(error)}, status=400)
+        response = web.StreamResponse(headers={
+            "Content-Type": "application/zip",
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Content-Length": str(target.stat().st_size),
+            "Cache-Control": "no-store",
+        })
+        await response.prepare(request)
+        with target.open("rb") as body:
+            while chunk := await asyncio.to_thread(body.read, 1024 * 1024):
+                await response.write(chunk)
+        await response.write_eof()
+        return response
 
 
 @routes.get("/edit-workspace/bundle/export")

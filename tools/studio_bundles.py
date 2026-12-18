@@ -7,7 +7,7 @@ import re
 import shutil
 import tempfile
 import uuid
-from zipfile import BadZipFile, ZIP_STORED, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from PIL import Image
 
@@ -234,3 +234,42 @@ def import_bundle(projects, archive):
     except (BadZipFile, KeyError, TypeError, AttributeError, OSError, RuntimeError, Image.DecompressionBombError) as error:
         raise ValueError("The Scratchpad bundle is invalid, incomplete, or could not be read.") from error
     return project
+
+
+def export_pbr_pack(directory, project, recipe_id, archive, batch_id=None):
+    """Export aligned PBR map PNGs for one recipe batch with clean 3D-engine filenames."""
+    recipe_id = identifier(recipe_id)
+    stages = [
+        stage for stage in project.get("stages", [])
+        if stage.get("recipe_id") == recipe_id
+        and (stage.get("media_type") or "image") == "image"
+        and stage.get("file")
+    ]
+    if not stages:
+        raise ValueError("No PBR maps are saved for this card yet.")
+    target_batch = identifier(batch_id) if batch_id else stages[-1].get("batch_id")
+    if target_batch:
+        selected = [stage for stage in stages if stage.get("batch_id") == target_batch]
+        if selected:
+            stages = selected
+
+    slug = re.sub(r"[^a-z0-9_-]+", "_", (project.get("name") or "material").lower()).strip("_")[:48] or "material"
+    kinds = [
+        re.sub(r"[^a-z0-9_-]+", "_", str(stage.get("map_type") or f"map_{idx + 1}").lower()).strip("_") or f"map_{idx + 1}"
+        for idx, stage in enumerate(stages)
+    ]
+    totals = {}
+    for kind in kinds:
+        totals[kind] = totals.get(kind, 0) + 1
+
+    seen = {}
+    with ZipFile(archive, "w", compression=ZIP_DEFLATED) as bundle:
+        for stage, kind in zip(stages, kinds):
+            name = filename(stage["file"])
+            path = directory / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"PBR map asset is missing: {name}")
+            seen[kind] = seen.get(kind, 0) + 1
+            suffix = f"_{seen[kind]}" if totals[kind] > 1 else ""
+            bundle.write(path, f"{slug}_{kind}{suffix}.png")
+    return f"{slug}-pbr-pack.zip", len(stages)

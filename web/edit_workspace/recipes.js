@@ -631,6 +631,14 @@ function renderInspector() {
     meshBtn.onclick = guarded(() => openMesh(stage));
     actionSection.append(meshBtn);
   }
+  const isPbrOp = ["pbr_text", "pbr_extract"].includes(definition.operation);
+  const pbrBatch = isPbrOp ? latestBatch(item) : [];
+  if (isPbrOp && pbrBatch.length > 0) {
+    const pbrZip = element("a", "Download PBR Material Pack (.zip)", "button primary-btn");
+    pbrZip.href = "/edit-workspace/pbr-pack?id=" + encodeURIComponent(project.id) + "&recipe=" + encodeURIComponent(item.id) + (pbrBatch[0]?.batch_id ? "&batch=" + encodeURIComponent(pbrBatch[0].batch_id) : "");
+    pbrZip.download = "";
+    actionSection.append(pbrZip);
+  }
   if (stage && !definition.text_only) {
     const dl = element("a", definition.media_type === "video" ? "Download MP4" : definition.media_type === "mesh" ? "Download GLB" : isTextMedia ? "Download TXT" : "Download PNG", "button");
     dl.href = media(stage.file);
@@ -686,6 +694,12 @@ function makeRecipeCard(item, definition) {
     const stage = window.selectedStageForRecipe(item.id);
     await openInComfy({ ...buildRecipeRequest(item, definition), ...(stage ? { stage_id: stage.id } : {}) });
   }));
+  const quickCopyBtn = makeQuickBtn("clipboard", "Copy", "Copy image to clipboard", guarded(async () => {
+    const stage = window.selectedStageForRecipe(item.id);
+    if (!stage?.file || typeof window.copyImageToClipboard !== "function") return;
+    await window.copyImageToClipboard(media(stage.file));
+  }));
+  quickCopyBtn.hidden = true;
   const quickDownloadBtn = element("a", undefined, "quickbar-btn quickbar-download");
   quickDownloadBtn.title = "Download result";
   quickDownloadBtn.setAttribute("aria-label", "Download " + definition.title + " result");
@@ -694,7 +708,7 @@ function makeRecipeCard(item, definition) {
   setButtonContent(quickDownloadBtn, "download", typeof uiIcon === "function" ? "" : "DL", 13);
   quickDownloadBtn.onpointerdown = (event) => event.stopPropagation();
   const removeBtn = makeQuickBtn("trash", "×", "Remove card", guarded(() => removeRecipe(item.id)));
-  quickbar.append(duplicateBtn, quickSyncBtn, quickInspectBtn, quickComfyBtn, quickDownloadBtn, removeBtn);
+  quickbar.append(duplicateBtn, quickSyncBtn, quickInspectBtn, quickComfyBtn, quickCopyBtn, quickDownloadBtn, removeBtn);
   card.append(quickbar);
 
   const heading = element("h2", undefined, "node-title");
@@ -866,6 +880,14 @@ function makeRecipeCard(item, definition) {
   send.onclick = () => openRecipeLibrary(window.selectedStageForRecipe(item.id));
   actions.append(send);
 
+  const downloadPbrBtn = element("a", undefined, "button pbr-zip-btn");
+  downloadPbrBtn.download = "";
+  downloadPbrBtn.hidden = true;
+  downloadPbrBtn.title = "Download all PBR maps as a 3D-ready ZIP";
+  setButtonContent(downloadPbrBtn, "download", "PBR ZIP", 13);
+  downloadPbrBtn.onpointerdown = (event) => event.stopPropagation();
+  actions.append(downloadPbrBtn);
+
   const inspectBtn = element("button");
   inspectBtn.type = "button";
   setButtonContent(inspectBtn, "sliders", typeof uiIcon === "function" ? "" : "⚙", 13);
@@ -956,9 +978,9 @@ function makeRecipeCard(item, definition) {
   recipeNodes.set(item.id, {
     item, definition, model, modelPill, modelPillLabel, card, nodeMedia, runningOverlay, runningOverlayText,
     versionBar, prevVerBtn, verLabel, nextVerBtn, image, video, emptyBox,
-    runButton, updateRunButtonLabel, costBadge, send, variants, status, maskButton,
+    runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
     sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
-    inspectMesh, inspectBtn, duplicateBtn, quickSyncBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
+    inspectMesh, inspectBtn, duplicateBtn, quickSyncBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
   });
   return recipeNodes.get(item.id);
 }
@@ -1048,6 +1070,10 @@ function renderRecipeCards() {
       const siblingCount = hasPrompt ? items.filter(r => r.id !== item.id && r.type === item.type).length : 0;
       parts.quickSyncBtn.hidden = siblingCount === 0;
     }
+    if (parts.quickCopyBtn) {
+      const canCopy = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only);
+      parts.quickCopyBtn.hidden = !canCopy;
+    }
     if (parts.quickDownloadBtn) {
       const canDl = !!(stage && stage.file && !definition.text_only);
       parts.quickDownloadBtn.hidden = !canDl;
@@ -1059,6 +1085,13 @@ function renderRecipeCards() {
     const isTextMedia = definition.media_type === "text";
     const isPbr = ["pbr_text", "pbr_extract"].includes(definition.operation);
     const batch = (definition.text_only || isPbr) ? latestBatch(item) : [];
+    if (parts.downloadPbrBtn) {
+      const hasPbr = isPbr && batch.length > 0;
+      parts.downloadPbrBtn.hidden = !hasPbr;
+      if (hasPbr) {
+        parts.downloadPbrBtn.href = "/edit-workspace/pbr-pack?id=" + encodeURIComponent(project.id) + "&recipe=" + encodeURIComponent(item.id) + (batch[0]?.batch_id ? "&batch=" + encodeURIComponent(batch[0].batch_id) : "");
+      }
+    }
     const hasVariations = (definition.text_only && batch.length > 0) || (isPbr && batch.length > 1);
     if (definition.text_only || isPbr) renderVariations(parts.variants, hasVariations ? batch : []);
 
