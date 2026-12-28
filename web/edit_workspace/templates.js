@@ -90,10 +90,9 @@ function materializeTemplateCards(template) {
 
 async function launchTemplate(template, { asNewProject = false } = {}) {
   if (!template) return;
-  if (project?.job) throw new Error("Wait for the active run before loading a template.");
   $("error").hidden = true;
 
-  if (!project || asNewProject) {
+  if (asNewProject) {
     const hasInk = typeof scratchpadHasInk === "function" && scratchpadHasInk();
     const useSketch = hasInk && typeof scratchpadImageDataUrl === "function";
     const createPayload = { name: (template.title || "Workshop").slice(0, 100), draft: true };
@@ -106,6 +105,7 @@ async function launchTemplate(template, { asNewProject = false } = {}) {
       options: {},
       view: { x: 40, y: 40, zoom: 0.75 },
       mode: template.mode || "freeform",
+      hide_source: template.start_mode === "text",
       template_id: template.id,
       recipes: materializeTemplateCards(template),
     };
@@ -128,16 +128,64 @@ async function launchTemplate(template, { asNewProject = false } = {}) {
     return;
   }
 
+  if (!project) {
+    const board = await api("live-board");
+    await openProject(board);
+  }
   if (typeof recordCanvasUndo === "function") recordCanvasUndo();
+  const hasInk = !$("scratchpad").hidden && typeof scratchpadHasInk === "function" && scratchpadHasInk();
+  const cards = materializeTemplateCards(template);
+  if (hasInk && template.start_mode === "sketch" && typeof scratchpadImageDataUrl === "function") {
+    const imgDef = recipeDefinitions.find((r) => r.id === "image-node");
+    if (imgDef) {
+      const imgCard = {
+        id: "recipe-" + crypto.randomUUID(),
+        type: imgDef.id,
+        title: window.activeStarterSketch?.name || "Sketch",
+        input: "",
+        prompt: "",
+        position: { x: 48, y: 120 },
+      };
+      const res = await api("add-image", {
+        id: project.id,
+        image: scratchpadImageDataUrl(),
+        name: (window.activeStarterSketch?.name || "Sketch") + ".png",
+        recipe_id: imgCard.id,
+      });
+      if (typeof window.mergeServerProjectPreservingCanvas === "function") {
+        window.mergeServerProjectPreservingCanvas(res.project);
+      } else {
+        project = res.project;
+      }
+      const ref = "recipe:" + imgCard.id;
+      for (const c of cards) {
+        if (c.input === "source") c.input = ref;
+        if (Array.isArray(c.inputs)) c.inputs = c.inputs.map((v) => v === "source" ? ref : v);
+      }
+      cards.unshift(imgCard);
+    }
+  }
   project.canvas.mode = template.mode || "freeform";
+  project.canvas.hide_source = template.start_mode === "text" || (hasInk && template.start_mode === "sketch");
   project.canvas.template_id = template.id;
-  project.canvas.recipes = materializeTemplateCards(template);
+  project.canvas.recipes = cards;
   $("templates-dialog").close();
+  if (typeof showScratchpad === "function") showScratchpad(false);
   render();
   if (typeof tidyCanvas === "function") await tidyCanvas();
   else {
     if (typeof fitCanvas === "function") fitCanvas({ readableClamp: true });
     await saveCanvas();
+  }
+  if (template.id === "blank-prompt") {
+    const first = project.canvas?.recipes?.[0];
+    if (first) {
+      if (typeof selectCard === "function") selectCard(first.id);
+      requestAnimationFrame(() => {
+        const area = document.querySelector("#" + first.id + " textarea");
+        if (area) area.focus();
+      });
+    }
   }
 }
 
@@ -183,7 +231,7 @@ function renderScratchpadTemplates() {
       element("span", meta),
     );
     chip.title = tpl.description || "";
-    chip.onclick = guarded(() => launchTemplate(tpl, { asNewProject: true }));
+    chip.onclick = guarded(() => launchTemplate(tpl, { asNewProject: false }));
     row.append(chip);
   }
   host.replaceChildren(header, row);
@@ -387,17 +435,17 @@ function renderTemplatesDialog() {
     );
     const actions = element("div", undefined, "row");
     if (project) {
-      const applyBtn = element("button", "Apply to project");
+      const applyBtn = element("button", "Use on board", "primary-btn");
       applyBtn.type = "button";
       applyBtn.onclick = guarded(() => launchTemplate(tpl, { asNewProject: false }));
-      const newBtn = element("button", "New project");
+      const newBtn = element("button", "New saved board");
       newBtn.type = "button";
       newBtn.onclick = guarded(() => launchTemplate(tpl, { asNewProject: true }));
       actions.append(applyBtn, newBtn);
     } else {
-      const launchBtn = element("button", "Launch template");
+      const launchBtn = element("button", "Use on board", "primary-btn");
       launchBtn.type = "button";
-      launchBtn.onclick = guarded(() => launchTemplate(tpl, { asNewProject: true }));
+      launchBtn.onclick = guarded(() => launchTemplate(tpl, { asNewProject: false }));
       actions.append(launchBtn);
     }
     if (tpl.custom === true) {
@@ -427,7 +475,7 @@ async function loadTemplates() {
 }
 
 async function toggleFreeformMode() {
-  if (!project || project.job) return;
+  if (!project) return;
   if (typeof closeMoreMenu === "function") closeMoreMenu();
   if (typeof recordCanvasUndo === "function") recordCanvasUndo();
   project.canvas.mode = isFreeform() ? "studio" : "freeform";
@@ -491,7 +539,7 @@ function renderFanoutPresets() {
 }
 
 function openFanoutDialog(context) {
-  if (!project || project.job) return;
+  if (!project) return;
   fanoutContext = context || { operation: "text_image", prompt: "", inputStage: "source", label: "Canvas" };
   $("fanout-source-info").textContent = "Source: " + (fanoutContext.label || "Canvas") +
     (fanoutContext.promptSource ? " · wired prompt" : "");
@@ -506,7 +554,7 @@ function openFanoutDialog(context) {
 }
 
 async function createFanoutCards() {
-  if (!project || project.job) return;
+  if (!project) return;
   const op = $("fanout-operation").value;
   const promptText = $("fanout-prompt").value.trim();
   const selectedModels = [...$("fanout-models").querySelectorAll("input:checked")].map(el => el.value);

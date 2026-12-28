@@ -718,23 +718,50 @@
   $("scratch-render").onclick = guarded(async () => {
     if (!ready || changing || !ink) return;
     const def = recipeDefinitions.find((item) => item.id === "sketch-render");
+    const imgDef = recipeDefinitions.find((item) => item.id === "image-node");
     if (!def) throw new Error("The recipe is still loading. Try again in a moment.");
     changing = true;
     update();
     try {
       const starter = window.activeStarterSketch;
-      const saved = await api("create", {
-        name: starter?.name || "Sketch study",
-        image: exportWhiteBackedPng(),
-        draft: true,
-      });
-      await listProjects();
-      await openProject(saved);
-      const created = await addRecipe(def);
-      if (created && starter?.prompt) {
-        created.prompt = starter.prompt;
-        renderRecipeCards();
+      const board = await api("live-board");
+      await openProject(board);
+      const imageUrl = exportWhiteBackedPng();
+      const baseX = Math.max(48, Math.round((project.canvas?.recipes?.length || 0) * 32));
+      const baseY = 120;
+      let sketchInputRef = "source";
+      if (imgDef) {
+        const imgCard = {
+          id: "recipe-" + crypto.randomUUID(),
+          type: imgDef.id,
+          title: starter?.name || "Sketch",
+          input: "",
+          prompt: "",
+          position: { x: baseX, y: baseY },
+        };
+        project.canvas.recipes ||= [];
+        project.canvas.recipes.push(imgCard);
+        const res = await api("add-image", {
+          id: project.id,
+          image: imageUrl,
+          name: (starter?.name || "Sketch") + ".png",
+          recipe_id: imgCard.id,
+        });
+        if (typeof window.mergeServerProjectPreservingCanvas === "function") {
+          window.mergeServerProjectPreservingCanvas(res.project);
+        } else {
+          project = res.project;
+        }
+        sketchInputRef = "recipe:" + imgCard.id;
+      }
+      const created = await addRecipe(def, null, { x: baseX + 390, y: baseY });
+      if (created) {
+        created.input = sketchInputRef;
+        if (starter?.prompt) created.prompt = starter.prompt;
+        project.canvas.hide_source = true;
+        render();
         await saveCanvas();
+        if (typeof fitCanvas === "function") fitCanvas({ readableClamp: false });
       }
     } finally {
       changing = false;
@@ -742,11 +769,15 @@
     }
   });
   $("text-start").onclick = guarded(async () => {
+    if (typeof window.openLiveBoard === "function") {
+      await window.openLiveBoard({ ensureCard: true });
+      return;
+    }
     const blankTpl = Array.isArray(workshopTemplates)
       ? workshopTemplates.find((tpl) => tpl.id === "blank-prompt")
       : null;
     if (blankTpl && typeof launchTemplate === "function") {
-      await launchTemplate(blankTpl, { asNewProject: true });
+      await launchTemplate(blankTpl, { asNewProject: false });
       return;
     }
     openSave("text");

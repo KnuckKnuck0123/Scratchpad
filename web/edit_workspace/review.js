@@ -2,7 +2,9 @@
 let confirmingRun = false;
 window.activeJobMeta = null;
 window.batchQueueState = null;
-const ZERO_COST_OPERATIONS = new Set(["cutout", "export", "compare", "local_upscale", "local_canny"]);
+const ZERO_COST_OPERATIONS = new Set(["cutout", "export", "compare", "local_upscale", "local_canny", "local_crop"]);
+window.activeJobMetaByRecipe = new Map();
+const submittingCards = new Set();
 const SESSION_SPEND_STORAGE_KEY = "scratchpad_session_spend_usd";
 
 window.getSessionSpend = function getSessionSpend() {
@@ -63,8 +65,11 @@ function providerDisplayName(request) {
 }
 
 async function submitRun(request) {
-  if (confirmingRun || project?.job) return;
+  const recipeKey = request.recipe_id || request.operation;
+  if (confirmingRun || submittingCards.has(recipeKey)) return;
+  if (typeof window.jobForRecipe === "function" && request.recipe_id && window.jobForRecipe(request.recipe_id)) return;
   confirmingRun = true;
+  submittingCards.add(recipeKey);
   try {
     let quoteUsd = 0;
     if (!isZeroCostOperation(request)) {
@@ -74,7 +79,7 @@ async function submitRun(request) {
       quoteUsd = Number(request._quoteUsd) || 0;
       delete request._quoteUsd;
     }
-    window.activeJobMeta = {
+    const meta = {
       recipeId: request.recipe_id || null,
       operation: request.operation,
       endpoint: request.endpoint || null,
@@ -82,18 +87,34 @@ async function submitRun(request) {
       batchIndex: null,
       batchTotal: null,
     };
-    project = await api("run", request);
-    if (project.job) {
+    window.activeJobMeta = meta;
+    if (meta.recipeId) window.activeJobMetaByRecipe.set(meta.recipeId, meta);
+    const updated = await api("run", request);
+    if (typeof window.mergeServerProjectPreservingCanvas === "function") {
+      window.mergeServerProjectPreservingCanvas(updated);
+    } else {
+      project = updated;
+    }
+    const activeJobs = typeof window.activeJobsList === "function" ? window.activeJobsList() : (project?.job ? [project.job] : []);
+    if (activeJobs.length) {
       if (quoteUsd > 0) window.recordSessionSpend(quoteUsd);
       controls();
-      await monitor();
+      // Start polling in background without blocking other cards from firing!
+      monitor().catch(fail);
     } else {
       if (project.error) fail(project.error);
+      else if (request.operation === "local_crop" && typeof showStatus === "function") {
+        showStatus("Cropped detail locally (free).");
+      }
       render();
     }
   } finally {
     confirmingRun = false;
-    if (!project?.job) window.activeJobMeta = null;
+    submittingCards.delete(recipeKey);
+    if (typeof window.activeJobsList === "function" && !window.activeJobsList().length) {
+      window.activeJobMeta = null;
+      window.activeJobMetaByRecipe.clear();
+    }
   }
 }
 
@@ -174,9 +195,9 @@ window.reviewBatchCost = async function reviewBatchCost(entries) {
 };
 
 window.submitBatchRun = async function submitBatchRun(entries, options = {}) {
-  if (confirmingRun || project?.job || !entries?.length) return;
+  if (confirmingRun || !entries?.length) return;
   confirmingRun = true;
-  let completed = 0;
+  let launched = 0;
   try {
     const approved = await window.reviewBatchCost(entries);
     if (!approved) return;
@@ -184,19 +205,13 @@ window.submitBatchRun = async function submitBatchRun(entries, options = {}) {
       active: true,
       cancelRequested: false,
       total: entries.length,
-      current: 0,
+      current: entries.length,
     };
     for (let i = 0; i < entries.length; i++) {
-      if (window.batchQueueState.cancelRequested) {
-        if (typeof showStatus === "function") {
-          showStatus("Batch stopped (" + completed + " of " + entries.length + " completed).");
-        }
-        break;
-      }
-      if (project?.job) break;
+      if (window.batchQueueState.cancelRequested) break;
       const entry = entries[i];
-      window.batchQueueState.current = i + 1;
-      window.activeJobMeta = {
+      if (typeof window.jobForRecipe === "function" && entry.recipeId && window.jobForRecipe(entry.recipeId)) continue;
+      const meta = {
         recipeId: entry.item?.id || entry.request.recipe_id || null,
         operation: entry.request.operation,
         endpoint: entry.request.endpoint || null,
@@ -204,31 +219,29 @@ window.submitBatchRun = async function submitBatchRun(entries, options = {}) {
         batchIndex: i + 1,
         batchTotal: entries.length,
       };
+      window.activeJobMeta = meta;
+      if (meta.recipeId) window.activeJobMetaByRecipe.set(meta.recipeId, meta);
       try {
-        project = await api("run", entry.request);
+        const updated = await api("run", entry.request);
+        if (typeof window.mergeServerProjectPreservingCanvas === "function") {
+          window.mergeServerProjectPreservingCanvas(updated);
+        } else {
+          project = updated;
+        }
+        if (Number(entry._quoteUsd) > 0) window.recordSessionSpend(entry._quoteUsd);
+        launched++;
       } catch (err) {
         fail(err);
-        break;
       }
-      if (project.job) {
-        if (Number(entry._quoteUsd) > 0) {
-          window.recordSessionSpend(entry._quoteUsd);
-        }
-        controls();
-        await monitor();
-      } else {
-        if (project.error) fail(project.error);
-        render();
-      }
-      if (project.error) break;
-      completed++;
     }
+    controls();
+    await monitor();
     if (
-      completed >= 2 &&
+      launched >= 2 &&
       options.autoCompareRecipeId &&
       !window.batchQueueState?.cancelRequested &&
       !project?.error &&
-      !project?.job
+      !(typeof window.activeJobsList === "function" && window.activeJobsList().length)
     ) {
       const compareItem = project.canvas?.recipes?.find(recipe => recipe.id === options.autoCompareRecipeId);
       const compareDef = typeof recipeDefinitions !== "undefined"
@@ -237,23 +250,15 @@ window.submitBatchRun = async function submitBatchRun(entries, options = {}) {
       if (compareItem && compareDef && typeof buildRecipeRequest === "function") {
         const compareReq = buildRecipeRequest(compareItem, compareDef);
         if (compareReq.stages?.length >= 2) {
-          window.activeJobMeta = {
-            recipeId: compareItem.id,
-            operation: "compare",
-            endpoint: null,
-            startedAt: Date.now(),
-            batchIndex: entries.length,
-            batchTotal: entries.length,
-          };
           try {
-            project = await api("run", compareReq);
-            if (project.job) {
-              controls();
-              await monitor();
+            const updated = await api("run", compareReq);
+            if (typeof window.mergeServerProjectPreservingCanvas === "function") {
+              window.mergeServerProjectPreservingCanvas(updated);
             } else {
-              if (project.error) fail(project.error);
-              render();
+              project = updated;
             }
+            controls();
+            await monitor();
           } catch (err) {
             fail(err);
           }
@@ -265,11 +270,12 @@ window.submitBatchRun = async function submitBatchRun(entries, options = {}) {
     if (costRunBtn) costRunBtn.textContent = "Generate";
     window.batchQueueState = null;
     window.activeJobMeta = null;
+    window.activeJobMetaByRecipe.clear();
     confirmingRun = false;
     controls();
     render();
-    if (!project?.error && completed === entries.length && typeof showStatus === "function") {
-      showStatus("Batch finished (" + completed + " cards rendered).");
+    if (!project?.error && launched > 0 && typeof showStatus === "function") {
+      showStatus("Batch finished (" + launched + " cards rendered).");
     }
   }
 };

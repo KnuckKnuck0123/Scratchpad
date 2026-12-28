@@ -7,7 +7,7 @@ from PIL import Image
 from studio_models import FLUX_DEV, FLUX_KREA, KREA_3, MUSE_VIDEO_2, NANO_BANANA_3, SCHNELL, SEEDANCE_FLASH, SEEDANCE_GLOBAL, TOPAZ_CREATIVE, Z_IMAGE
 
 
-LOCAL_OPERATIONS = {"cutout", "export", "compare", "local_upscale", "local_canny"}
+LOCAL_OPERATIONS = {"cutout", "export", "compare", "local_upscale", "local_canny", "local_crop"}
 
 
 def estimate(graph, input_dir):

@@ -8,13 +8,15 @@
 </head>
 <body>
 <header>
-  <button id="scratch-open" class="brand-btn" aria-pressed="true" title="Return to Sketch / Start"><strong>Scratchpad</strong></button>
-  <button id="projects-open" type="button" class="projects-btn" title="Open Project Hub">Projects</button>
+  <button id="scratch-open" class="brand-btn" aria-pressed="true" title="Return to Live Board"><strong>Scratchpad</strong></button>
+  <button id="sketch-open" type="button" class="projects-btn" aria-pressed="false" title="Open freehand Sketch Pad">Sketch</button>
+  <button id="projects-open" type="button" class="projects-btn" title="Open Saved Boards">Boards</button>
   <div id="header-project-bar" class="header-project-bar" hidden>
-    <span id="header-draft-badge" class="draft-badge" hidden>Draft</span>
-    <button id="header-project-title" type="button" class="project-title-btn" title="Click to rename project"></button>
-    <input id="header-project-input" type="text" class="project-title-input" maxlength="100" hidden aria-label="Rename project">
-    <button id="header-save-project" type="button" class="save-draft-btn" hidden title="Save this draft to your Projects library">Save</button>
+    <span id="header-draft-badge" class="draft-badge" hidden>Live</span>
+    <button id="header-project-title" type="button" class="project-title-btn" title="Click to rename board"></button>
+    <input id="header-project-input" type="text" class="project-title-input" maxlength="100" hidden aria-label="Rename board">
+    <button id="header-save-project" type="button" class="save-draft-btn" hidden title="Save a snapshot to your Saved Boards">Save Board</button>
+    <button id="clear-board-btn" type="button" class="clear-board-btn" hidden title="Clear the Live Board and start fresh">Clear</button>
   </div>
   <select id="projects" class="project-select" aria-label="Project" hidden><option value="">Choose a project</option></select>
   <div class="header-actions">
@@ -83,10 +85,11 @@
 </main>
 <main id="viewport" aria-label="Workflow canvas" tabindex="0" hidden>
   <div id="status-toast" class="status-toast" role="status" hidden></div>
-  <div id="canvas-drop-overlay" class="canvas-drop-overlay" hidden><span>Drop image to attach as style reference or spawn Image Edit node</span></div>
+  <div id="marquee-box" class="marquee-box" hidden></div>
+  <div id="canvas-drop-overlay" class="canvas-drop-overlay" hidden><span>Drop image(s) anywhere to add Image Cards onto your board</span></div>
   <div id="quick-spawn-menu" class="quick-spawn-menu" role="menu" aria-label="Quick spawn node" hidden></div>
   <div id="card-context-menu" class="card-context-menu" role="menu" aria-label="Card actions" hidden></div>
-  <div id="canvas-hint" class="canvas-hint" hidden>Right-click or double-click canvas to add nodes · Click <strong>+</strong> on any card to branch · <kbd id="hint-k-kbd">Ctrl K</kbd> for commands</div>
+  <div id="canvas-hint" class="canvas-hint" hidden>Paste (<kbd id="hint-paste-kbd">Ctrl+V</kbd>) or drop images · Right-click or double-click to add nodes · Shift+drag to box-select · <kbd id="hint-k-kbd">Ctrl K</kbd></div>
   <div id="board">
     <svg id="connections" aria-hidden="true"></svg>
     <section class="node source-node" id="source-card" data-node="source">
@@ -161,6 +164,9 @@
     <div id="inspector-body" class="inspector-body"></div>
   </aside>
   <div id="canvas-pill" class="canvas-pill" role="toolbar" aria-label="Canvas controls">
+    <button id="tool-pan" type="button" class="tool-toggle-btn" aria-pressed="true" title="Pan canvas (H / hold Space)">Pan</button>
+    <button id="tool-select" type="button" class="tool-toggle-btn" aria-pressed="false" title="Box select cards (V / Shift+drag)">Select</button>
+    <span class="pill-sep" aria-hidden="true"></span>
     <button id="fit" type="button">Fit</button>
     <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
     <span id="zoom">80%</span>
@@ -233,7 +239,7 @@
 </dialog>
 <dialog id="projects-dialog" aria-labelledby="projects-dialog-title">
   <div class="dialog-header">
-    <strong id="projects-dialog-title">Projects</strong>
+    <strong id="projects-dialog-title">Saved Boards</strong>
     <div class="hub-header-actions">
       <button id="hub-new-sketch" type="button" class="primary-btn">+ New Sketch</button>
       <button id="hub-import" type="button">Import…</button>
@@ -241,12 +247,12 @@
     </div>
   </div>
   <div class="hub-toolbar">
-    <div class="hub-tabs" role="tablist" aria-label="Project categories">
+    <div class="hub-tabs" role="tablist" aria-label="Board categories">
       <button type="button" role="tab" data-hub-tab="saved" aria-selected="true">Saved <span id="hub-count-saved" class="hub-count">0</span></button>
       <button type="button" role="tab" data-hub-tab="drafts" aria-selected="false">Drafts <span id="hub-count-drafts" class="hub-count">0</span></button>
       <button type="button" role="tab" data-hub-tab="trash" aria-selected="false">Trash <span id="hub-count-trash" class="hub-count">0</span></button>
     </div>
-    <input id="hub-search" type="search" class="hub-search" placeholder="Search projects…">
+    <input id="hub-search" type="search" class="hub-search" placeholder="Search boards…">
     <button id="hub-clear-drafts" type="button" hidden>Clear all drafts</button>
     <button id="hub-empty-trash" type="button" hidden>Empty Trash</button>
   </div>
@@ -285,7 +291,7 @@
   <p id="recipe-link" hidden></p>
   <div class="recipe-filters">
     <label>Search<input id="recipe-search" type="search" placeholder="Sketch, video, 3D, upscale, remove…"></label>
-    <label>Category<select id="recipe-group"><option>All</option><option>Generate</option><option>Visualize</option><option>Edit</option><option>Materials</option><option>Deliver</option><option>Motion / 3D</option><option>Think</option><option>Analyze</option></select></label>
+    <label>Category<select id="recipe-group"><option>All</option><option>Media</option><option>Generate</option><option>Visualize</option><option>Edit</option><option>Materials</option><option>Deliver</option><option>Motion / 3D</option><option>Think</option><option>Analyze</option><option>Organize</option></select></label>
   </div>
   <label class="toggle compact-toggle"><input id="recipes-show-advanced" type="checkbox"> Show experimental / local nodes</label>
   <div id="recipe-library"></div>

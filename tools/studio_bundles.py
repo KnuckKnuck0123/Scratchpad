@@ -67,6 +67,11 @@ def recipe_data(item):
     return {"id": item_id, "type": identifier(item["type"]), "position": position(item["position"]),
             **shape(item, {"input": text, "inputs": lambda values: [text(v) for v in values],
                            "prompt": text, "prompt_source": text, "endpoint": text, "reference_file": text,
+                           "reference_source": text, "title": lambda v: text(v, 200),
+                           "hero": lambda v: bool(v), "note_color": lambda v: text(v, 40),
+                           "frame_color": lambda v: text(v, 40), "wipe_pos": number,
+                           "crop_rect": lambda v: {k: number(v[k]) for k in ("x", "y", "w", "h")},
+                           "frame_size": lambda v: {"w": number(v["w"]), "h": number(v["h"])},
                            "provider": text, "model": text, "system_role": text, "aspect_ratio": text})}
 
 
@@ -87,7 +92,8 @@ def portable_canvas(canvas):
                           if card in CORE_CARDS},
             "recipes": recipes,
             "models": shape(canvas.get("models", {}), dict.fromkeys(("background", "segment", "upscale"), text)),
-            **shape(canvas, dict.fromkeys(("edit_prompt", "edit_model", "export_stage", "mode", "template_id"), text))}
+            **shape(canvas, {**dict.fromkeys(("edit_prompt", "edit_model", "export_stage", "mode", "template_id"), text),
+                             "hide_source": lambda v: bool(v), "show_source": lambda v: bool(v)})}
 
 
 def stage_data(stage):
@@ -125,7 +131,7 @@ def portable_project(project):
         raise ValueError("The project contains an invalid stage selection.")
     return {"name": text(project["name"], 100), "width": width, "height": height,
             "mask": filename(project["mask"]), "mask_revision": integer(project["mask_revision"]),
-            "active_base": project.get("active_base"), "job": None, "stages": stages,
+            "active_base": project.get("active_base"), "job": None, "jobs": {}, "stages": stages,
             "base_masks": {identifier(key): filename(value) for key, value in project["base_masks"].items()},
             "references": [{"file": filename(ref["file"]), "name": text(ref["name"], 512)}
                            for ref in project.get("references", [])],

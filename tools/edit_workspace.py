@@ -39,6 +39,7 @@ ASPECT_SIZES = {
     "9:16": (768, 1344),
 }
 RENDER_OPERATIONS = ("render_a", "render_b", "render", "sketch_render")
+LIVE_BOARD_ID = "00000000-0000-4000-8000-000000000001"
 
 
 def write_json(path, value):
@@ -84,6 +85,41 @@ class Workspace:
             raise ValueError("Invalid project identifier.")
         return self.projects / project_id
 
+    def _sync_jobs(self, project):
+        jobs = project.get("jobs")
+        if not isinstance(jobs, dict):
+            jobs = {}
+            project["jobs"] = jobs
+        legacy = project.get("job")
+        if isinstance(legacy, dict) and legacy.get("id") and legacy["id"] not in jobs:
+            jobs[legacy["id"]] = legacy
+        if not jobs:
+            project["job"] = None
+        else:
+            save_failed = next((j for j in jobs.values() if isinstance(j, dict) and j.get("state") == "save_failed"), None)
+            project["job"] = save_failed if save_failed is not None else list(jobs.values())[-1]
+        return jobs
+
+    def _has_active_jobs(self, project):
+        return bool(self._sync_jobs(project))
+
+    def _job_conflict(self, project, data):
+        jobs = self._sync_jobs(project)
+        if not jobs:
+            return False
+        recipe_id = data.get("recipe_id")
+        operation = data.get("operation")
+        for job in jobs.values():
+            if not isinstance(job, dict):
+                continue
+            if recipe_id is not None:
+                if job.get("recipe_id") == recipe_id:
+                    return True
+            else:
+                if job.get("recipe_id") is None and job.get("operation") == operation:
+                    return True
+        return False
+
     def read(self, project_id, *, include_trashed=False):
         project = json.loads((self.path(project_id) / "project.json").read_text(encoding="utf-8"))
         if project.get("trashed_at") and not include_trashed:
@@ -91,9 +127,13 @@ class Workspace:
         project.setdefault("active_base", None)
         project.setdefault("base_masks", {"source": project["mask"]})
         project.setdefault("canvas", {"version": 1, "options": {}, "view": {"x": 40, "y": 40, "zoom": 0.8}})
+        self._sync_jobs(project)
         return project
 
     def save(self, project):
+        if isinstance(project.get("jobs"), dict) and project.get("job") is None and len(project["jobs"]) == 1:
+            project["jobs"].clear()
+        self._sync_jobs(project)
         write_json(self.path(project["id"]) / "project.json", project)
 
     def _project_mtime_iso(self, project_id):
@@ -115,10 +155,14 @@ class Workspace:
             return stages[-1]["preview_file"]
         return "source.png"
 
-    def list_projects(self, *, trashed=False):
+    def list_projects(self, *, trashed=False, include_live_board=False):
         projects = (self.read(path.parent.name, include_trashed=True)
                     for path in self.projects.glob("*/project.json"))
-        items = [project for project in projects if bool(project.get("trashed_at")) == trashed]
+        items = [
+            project for project in projects
+            if bool(project.get("trashed_at")) == trashed
+            and (include_live_board or not project.get("live_board"))
+        ]
         if trashed:
             items.sort(key=lambda project: project["trashed_at"], reverse=True)
         else:
@@ -198,10 +242,148 @@ class Workspace:
             write_json(self.custom_templates_path(), remaining)
             return {"deleted": template_id}
 
+    def get_or_create_live_board(self):
+        with LOCK:
+            directory = self.path(LIVE_BOARD_ID)
+            project_file = directory / "project.json"
+            if project_file.is_file():
+                project = self.read(LIVE_BOARD_ID, include_trashed=True)
+                changed = False
+                if project.get("trashed_at"):
+                    project.pop("trashed_at", None)
+                    changed = True
+                if not project.get("live_board"):
+                    project["live_board"] = True
+                    changed = True
+                if changed:
+                    project["updated_at"] = _now_iso()
+                    self.save(project)
+                return self.poll(project)
+            directory.mkdir(parents=True, exist_ok=True)
+            image = Image.new("RGB", TEXT_IMAGE_SIZE, "white")
+            image.save(directory / "source.png")
+            Image.new("L", image.size).save(directory / "mask.png")
+            now = _now_iso()
+            project = {
+                "id": LIVE_BOARD_ID,
+                "name": "Scratchboard",
+                "live_board": True,
+                "draft": True,
+                "width": image.width,
+                "height": image.height,
+                "mask": "mask.png",
+                "mask_revision": 0,
+                "stages": [],
+                "references": [],
+                "job": None,
+                "jobs": {},
+                "active_base": None,
+                "base_masks": {"source": "mask.png"},
+                "canvas": {
+                    "version": 1,
+                    "mode": "freeform",
+                    "hide_source": True,
+                    "options": {},
+                    "view": {"x": 40, "y": 40, "zoom": 0.8},
+                    "recipes": [],
+                },
+                "created_at": now,
+                "updated_at": now,
+            }
+            self.save(project)
+            return project
+
+    def reset_live_board(self, data=None):
+        with LOCK:
+            project = self.get_or_create_live_board()
+            if self._has_active_jobs(project):
+                raise ValueError("Wait for the active stage before clearing the board.")
+            directory = self.path(LIVE_BOARD_ID)
+            for item in directory.iterdir():
+                if item.name in ("project.json", "source.png", "mask.png"):
+                    continue
+                if item.is_dir() and not item.is_symlink():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink(missing_ok=True)
+            has_image = bool(data and data.get("image"))
+            image = self.image(data["image"]).convert("RGB") if has_image else Image.new("RGB", TEXT_IMAGE_SIZE, "white")
+            image.save(directory / "source.png")
+            Image.new("L", image.size).save(directory / "mask.png")
+            now = _now_iso()
+            project.update({
+                "name": "Scratchboard",
+                "live_board": True,
+                "draft": True,
+                "width": image.width,
+                "height": image.height,
+                "mask": "mask.png",
+                "mask_revision": 0,
+                "stages": [],
+                "references": [],
+                "job": None,
+                "jobs": {},
+                "job_errors": {},
+                "active_base": None,
+                "base_masks": {"source": "mask.png"},
+                "canvas": {
+                    "version": 1,
+                    "mode": "freeform",
+                    "hide_source": not has_image,
+                    "options": {},
+                    "view": {"x": 40, "y": 40, "zoom": 0.8},
+                    "recipes": [],
+                },
+                "updated_at": now,
+            })
+            project.pop("error", None)
+            self.save(project)
+            return project
+
+    def snapshot_board(self, project, name=None):
+        with LOCK:
+            if project.get("live_board"):
+                cleaned = str(name or "").strip()[:100]
+                if not cleaned:
+                    cleaned = "Board " + datetime.now().strftime("%b %d %H:%M")
+                cloned = self.duplicate(project)
+                cloned["name"] = cleaned
+                cloned.pop("live_board", None)
+                cloned.pop("draft", None)
+                cloned["updated_at"] = _now_iso()
+                self.save(cloned)
+                return cloned
+            return self.promote(project, name)
+
+    def add_media_image(self, project, data):
+        with LOCK:
+            encoded_img = data.get("image")
+            if not encoded_img:
+                raise ValueError("Provide an image to add to the board.")
+            img = self.image(encoded_img)
+            img = img.convert("RGBA") if "A" in img.getbands() else img.convert("RGB")
+            stage_id = "img-" + str(uuid.uuid4())
+            name = "media-" + str(uuid.uuid4()) + ".png"
+            img.save(self.path(project["id"]) / name)
+            stage = {
+                "id": stage_id,
+                "operation": "image_node",
+                "media_type": "image",
+                "file": name,
+                "recipe_id": data.get("recipe_id"),
+                "width": img.width,
+                "height": img.height,
+                "name": str(data.get("name") or "Image")[:100],
+            }
+            project.setdefault("stages", []).append(stage)
+            project["updated_at"] = _now_iso()
+            self.save(project)
+            return {"project": project, "stage": stage}
+
     def set_trashed(self, project_id, trashed):
         with LOCK:
             project = self.read(project_id, include_trashed=True)
-            if trashed and project["job"]:
+            if trashed and self._has_active_jobs(project):
                 raise ValueError("Wait for the active stage before moving this project to Trash.")
             if trashed:
                 project.setdefault("trashed_at", datetime.now(timezone.utc).isoformat())
@@ -240,8 +422,11 @@ class Workspace:
             cloned["id"] = new_id
             cloned["name"] = project["name"][:88] + " (copy)"
             cloned["job"] = None
+            cloned["jobs"] = {}
             cloned["created_at"] = now
             cloned["updated_at"] = now
+            cloned.pop("job_errors", None)
+            cloned.pop("live_board", None)
             cloned.pop("trashed_at", None)
             cloned.pop("draft", None)
             self.save(cloned)
@@ -251,7 +436,7 @@ class Workspace:
         with LOCK:
             directory = self.path(project_id)
             project = self.read(project_id, include_trashed=True)
-            if project.get("job"):
+            if self._has_active_jobs(project):
                 raise ValueError("Wait for the active stage before deleting this project.")
             shutil.rmtree(directory)
             return {"deleted": project_id}
@@ -260,7 +445,7 @@ class Workspace:
         with LOCK:
             removed = 0
             for project in self.list_projects(trashed=False):
-                if project.get("draft") is True and project["id"] != keep_id and not project.get("job"):
+                if project.get("draft") is True and project["id"] != keep_id and not self._has_active_jobs(project):
                     shutil.rmtree(self.path(project["id"]))
                     removed += 1
             return {"removed": removed}
@@ -269,7 +454,7 @@ class Workspace:
         with LOCK:
             removed = 0
             for project in self.list_projects(trashed=True):
-                if not project.get("job"):
+                if not self._has_active_jobs(project):
                     shutil.rmtree(self.path(project["id"]))
                     removed += 1
             return {"removed": removed}
@@ -293,7 +478,7 @@ class Workspace:
         now = _now_iso()
         project = {"id": project_id, "name": data.get("name", "Untitled image")[:100],
                    "width": image.width, "height": image.height, "mask": "mask.png",
-                   "mask_revision": 0, "stages": [], "job": None, "active_base": None,
+                   "mask_revision": 0, "stages": [], "job": None, "jobs": {}, "active_base": None,
                    "base_masks": {"source": "mask.png"},
                    "canvas": {"version": 1, "options": {}, "view": {"x": 40, "y": 40, "zoom": 0.8}},
                    "created_at": now, "updated_at": now}
@@ -377,7 +562,7 @@ class Workspace:
         return next(stage["file"] for stage in project["stages"] if stage["id"] == selected)
 
     def select(self, project, stage_id):
-        if project["job"]:
+        if self._has_active_jobs(project):
             raise ValueError("Wait for the current stage before changing its input.")
         if stage_id is not None:
             stage = next((s for s in project["stages"] if s["id"] == stage_id), None)
@@ -410,8 +595,6 @@ class Workspace:
         return project
 
     def reference(self, project, data):
-        if project["job"]:
-            raise ValueError("Wait for the active run before adding a reference.")
         name = "reference-" + str(uuid.uuid4()) + ".png"
         self.image(data["image"]).convert("RGB").save(self.path(project["id"]) / name)
         project.setdefault("references", []).append({"file": name, "name": data.get("name", "Style reference")[:100]})
@@ -456,7 +639,11 @@ class Workspace:
             raise ValueError("The curated media node/endpoint is unavailable. Update the installed adapters and catalog.")
         files = [self.base_file(context)]
         if operation == "sketch_render" and "image_2" in provider["inputs"]:
-            files.append(data["reference_file"])
+            ref_file = data.get("reference_file")
+            if not ref_file and data.get("reference_stage"):
+                ref_file = self._resolve_reference_stage_file(project, data["reference_stage"])
+            if ref_file:
+                files.append(ref_file)
         for file in files:
             with Image.open(self.path(project["id"]) / file) as image:
                 image.verify()
@@ -464,6 +651,35 @@ class Workspace:
                 "input_file": files[0], "settings": json.loads(provider["inputs"]["extra_arguments"]), "graph": graph,
                 "planned_provider_jobs": 1, "planned_image_uploads": len(files), "submitted": False,
                 "estimated_cost_usd": None, "cost_status": "Not quoted; provider charges apply when Generate is pressed."}
+
+    def _resolve_reference_stage_file(self, project, ref_stage):
+        if isinstance(ref_stage, str) and ref_stage.startswith("recipe:"):
+            raise ValueError("Run the connected style reference card first.")
+        if ref_stage == "source":
+            return "source.png"
+        stage = next((s for s in project.get("stages", []) if s["id"] == ref_stage), None)
+        if not stage or stage.get("operation") == "segment" or stage.get("media_type", "image") != "image":
+            raise ValueError("Choose a completed image as the style reference.")
+        return stage["file"]
+
+    def _compute_crop_box(self, image_size, crop_rect):
+        img_w, img_h = image_size
+        rect = crop_rect if isinstance(crop_rect, dict) else {}
+        nx = max(0.0, min(1.0, float(rect.get("x", 0.15))))
+        ny = max(0.0, min(1.0, float(rect.get("y", 0.15))))
+        nw = max(0.01, min(1.0, float(rect.get("w", 0.7))))
+        nh = max(0.01, min(1.0, float(rect.get("h", 0.7))))
+        px = max(0, min(img_w - 1, round(nx * img_w)))
+        py = max(0, min(img_h - 1, round(ny * img_h)))
+        min_w = min(16, img_w)
+        min_h = min(16, img_h)
+        pw = max(min_w, min(img_w - px, round(nw * img_w)))
+        ph = max(min_h, min(img_h - py, round(nh * img_h)))
+        if px + pw > img_w:
+            px = max(0, img_w - pw)
+        if py + ph > img_h:
+            py = max(0, img_h - ph)
+        return px, py, pw, ph
 
     def graph(self, project, data, run_id):
         directory = self.path(project["id"])
@@ -535,6 +751,14 @@ class Workspace:
             node(4, "ScratchpadGeminiGenerate", **gemini_inputs)
             node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
             node(10, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation == "local_crop":
+            with Image.open(directory / base_file) as img:
+                img_size = img.size
+            px, py, pw, ph = self._compute_crop_box(img_size, data.get("crop_rect"))
+            node(1, "LoadImage", image=source)
+            node(4, "ImageCrop", image=["1", 0], width=pw, height=ph, x=px, y=py)
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
             return nodes
         if operation == "local_canny":
             node(1, "LoadImage", image=source)
@@ -624,8 +848,14 @@ class Workspace:
             prompt = data.get("prompt", "").strip()
             if not prompt:
                 raise ValueError("Describe this render option.")
+            base_path = directory / base_file
+            if base_path.is_file():
+                with Image.open(base_path) as base_img:
+                    input_w, input_h = base_img.size
+            else:
+                input_w, input_h = project["width"], project["height"]
             target_w, target_h = (
-                ASPECT_SIZES[aspect_ratio] if aspect_ratio in ASPECT_SIZES else (project["width"], project["height"])
+                ASPECT_SIZES[aspect_ratio] if aspect_ratio in ASPECT_SIZES else (input_w, input_h)
             )
             extra = {"output_format": "png"}
             if data["endpoint"].startswith(("fal-ai/flux-2", "blackforestlabs/flux-3", "bytedance/seedream")):
@@ -641,11 +871,16 @@ class Workspace:
             node(4, "ScratchpadFalRender", endpoint=data["endpoint"],
                  prompt=direction + prompt,
                  image_1=["1", 0], seed=seed, aspect_ratio=aspect_ratio, extra_arguments=json.dumps(extra))
+            reference_name = None
             reference = data.get("reference_file")
             if reference:
                 if reference not in {r["file"] for r in project.get("references", [])}:
                     raise ValueError("Choose a saved style reference.")
-                node(6, "LoadImage", image=(directory / reference).relative_to(self.input).as_posix())
+                reference_name = reference
+            elif data.get("reference_stage"):
+                reference_name = self._resolve_reference_stage_file(project, data["reference_stage"])
+            if reference_name:
+                node(6, "LoadImage", image=(directory / reference_name).relative_to(self.input).as_posix())
                 nodes["4"]["inputs"]["image_2"] = ["6", 0]
                 nodes["4"]["inputs"]["prompt"] += " Image 2 supplies only the material, lighting and visual style. Keep image 1's subject and layout."
             node(5, "ImageScale", image=["4", 0], upscale_method="lanczos",
@@ -775,8 +1010,8 @@ class Workspace:
         return data.get("provider") == "llm" and data.get("model") in (None, "", "ollama-local")
 
     def quote(self, project, data):
-        if project["job"]:
-            raise ValueError("Wait for the active stage to finish.")
+        if self._job_conflict(project, data):
+            raise ValueError("Wait for the active stage on this card to finish.")
         if data["operation"] in studio_cost.LOCAL_OPERATIONS:
             raise ValueError("This operation runs locally.")
         studio_models.validate_model(data["operation"], data.get("endpoint"), self._catalog())
@@ -802,7 +1037,7 @@ class Workspace:
 
     def run_reviewed(self, project, data):
         fields = ("operation", "endpoint", "prompt", "prompt_source", "seed", "stage", "stages", "input_stage",
-                  "reference_file", "recipe_id", "provider", "model", "system_role", "aspect_ratio",
+                  "reference_file", "reference_stage", "crop_rect", "recipe_id", "provider", "model", "system_role", "aspect_ratio",
                   "low_threshold", "high_threshold", "upscale_model", "scale", "upscale_method", "width", "height")
         request = {field: data[field] for field in fields if field in data}
         token = data.get("quote_token")
@@ -830,12 +1065,50 @@ class Workspace:
         raise ValueError("Update ComfyUI Desktop before running with a Scratchpad-managed Fal key.")
 
     def run(self, project, data):
-        if project["job"]:
-            raise ValueError("Wait for the active stage to finish.")
+        if self._job_conflict(project, data):
+            raise ValueError("Wait for the active stage on this card to finish.")
         operation = data["operation"]
         catalog = self._catalog()
         endpoint = data.get("endpoint")
         studio_models.validate_model(operation, endpoint, catalog)
+        if operation == "local_crop":
+            run_id = str(uuid.uuid4())
+            context = self.run_context(project, data)
+            graph = self.graph(context, data, run_id)
+            base_name = self.base_file(context)
+            directory = self.path(project["id"])
+            with Image.open(directory / base_name) as source_img:
+                mode_img = source_img.convert("RGBA") if "A" in source_img.getbands() else source_img.convert("RGB")
+                px, py, pw, ph = self._compute_crop_box(mode_img.size, data.get("crop_rect"))
+                cropped = mode_img.crop((px, py, px + pw, py + ph))
+            target = directory / (run_id + ".png")
+            cropped.save(target)
+            snapshot = {
+                "id": run_id,
+                "operation": operation,
+                "request": data,
+                "base_file": base_name,
+                "base_stage": context.get("active_base"),
+                "recipe_id": data.get("recipe_id"),
+                "mask": None,
+                "graph": graph,
+                "created": datetime.now(timezone.utc).isoformat(),
+            }
+            write_json(directory / (run_id + ".json"), snapshot)
+            stage = {
+                "id": run_id,
+                "operation": "local_crop",
+                "media_type": "image",
+                "file": target.name,
+                "base_stage": context.get("active_base"),
+                "recipe_id": data.get("recipe_id"),
+                "width": pw,
+                "height": ph,
+            }
+            project.setdefault("stages", []).append(stage)
+            project["updated_at"] = _now_iso()
+            self.save(project)
+            return project
         if operation not in studio_cost.LOCAL_OPERATIONS and operation not in studio_models.DIRECT_OPERATIONS:
             role = "image-segmentation" if operation == "segment" else "image-upscale" if operation == "upscale" else None
             category = {"video": "image-to-video", "mesh": "image-to-3d", "pbr_text": "text-to-image",
@@ -862,7 +1135,7 @@ class Workspace:
                                  "estimated_cost_usd": (data.get("cost_estimate") or {}).get("usd"),
                                  "actual_cost_usd": None, "test_generation": False}
         write_json(self.path(project["id"]) / (run_id + ".json"), snapshot)
-        project["job"] = {
+        job_entry = {
             "id": run_id,
             "operation": operation,
             "recipe_id": data.get("recipe_id"),
@@ -870,6 +1143,9 @@ class Workspace:
             "started_at": _now_iso(),
             "state": "submitting",
         }
+        jobs = self._sync_jobs(project)
+        jobs[run_id] = job_entry
+        self._sync_jobs(project)
         scoped = False
         try:
             if operation not in studio_cost.LOCAL_OPERATIONS:
@@ -896,31 +1172,61 @@ class Workspace:
             response = self.api("/prompt", payload)
             if response.get("node_errors") or not response.get("prompt_id"):
                 raise ValueError(json.dumps(response.get("node_errors", response))[:1500])
-            project["job"].update(prompt_id=response["prompt_id"], state="running")
+            job_entry.update(prompt_id=response["prompt_id"], state="running")
+            self._sync_jobs(project)
         except (ValueError, HTTPError):
             if scoped:
                 if self.credentials:
                     self.credentials.release(run_id)
                 if self.providers:
                     self.providers.release_all(run_id)
-            project["job"] = None
+            jobs.pop(run_id, None)
+            self._sync_jobs(project)
             self.save(project)
             raise
         except Exception:
-            project["job"]["state"] = "submission_unknown"
+            job_entry["state"] = "submission_unknown"
+            self._sync_jobs(project)
             self.save(project)
             raise
         self.save(project)
         return project
 
     def poll(self, project):
-        job = project["job"]
-        if not job:
+        if isinstance(project.get("job"), dict) and project["job"].get("id") and not project.get("jobs"):
+            project.setdefault("jobs", {})[project["job"]["id"]] = project["job"]
+        jobs = self._sync_jobs(project)
+        if not jobs:
             return project
-        if job.get("state") == "save_failed":
+        for job in list(jobs.values()):
+            self._poll_single_job(project, job)
+        self._sync_jobs(project)
+        return project
+
+    def _finish_job(self, project, job, *, error=None):
+        jobs = self._sync_jobs(project)
+        jobs.pop(job["id"], None)
+        if isinstance(project.get("job"), dict) and project["job"].get("id") == job["id"]:
+            project["job"] = None
+        recipe_key = job.get("recipe_id") or job["id"]
+        if error is None:
+            if isinstance(project.get("job_errors"), dict):
+                project["job_errors"].pop(recipe_key, None)
+                if not project["job_errors"]:
+                    project.pop("job_errors", None)
+            project.pop("error", None)
+        else:
+            project.setdefault("job_errors", {})[recipe_key] = str(error)
+            project["error"] = str(error)
+        self._sync_jobs(project)
+        project["updated_at"] = _now_iso()
+        self.save(project)
+
+    def _poll_single_job(self, project, job):
+        if not job or job.get("state") == "save_failed":
             return project
         if job.get("asset_url"):
-            return self.save_media_result(project)
+            return self.save_media_result(project, job=job)
         if "prompt_id" not in job:
             queue = self.api("/queue")
             entries = queue.get("queue_running", []) + queue.get("queue_pending", [])
@@ -933,6 +1239,7 @@ class Workspace:
                 self.save(project)
                 return project
             job.update(prompt_id=matching[1], state="running")
+            self._sync_jobs(project)
             self.save(project)
         history = self.api("/history/" + job["prompt_id"]).get(job["prompt_id"])
         if not history:
@@ -947,10 +1254,11 @@ class Workspace:
                 self.credentials.release(job["id"])
             if self.providers:
                 self.providers.release_all(job["id"])
-            project["job"] = None
-            project["error"] = "Previous run was interrupted (ComfyUI restarted or queue cleared). You can try again."
-            project["updated_at"] = _now_iso()
-            self.save(project)
+            self._finish_job(
+                project,
+                job,
+                error="Previous run was interrupted (ComfyUI restarted or queue cleared). You can try again.",
+            )
             return project
         if self.credentials:
             self.credentials.release(job["id"])
@@ -967,8 +1275,9 @@ class Workspace:
             if job["operation"] in studio_media.MEDIA_RECIPES:
                 job["asset_url"] = studio_media.result_url(outputs.get("9", {}))
                 job["state"] = "saving"
+                self._sync_jobs(project)
                 self.save(project)
-                return self.save_media_result(project)
+                return self.save_media_result(project, job=job)
             raw = json.dumps(outputs.get("10", {}))
             if "FAL API Error:" in raw:
                 raise ValueError(raw[:1200])
@@ -982,7 +1291,7 @@ class Workspace:
                             map_types = parsed_meta["map_types"]
                     except (ValueError, TypeError):
                         map_types = None
-                return self.save_text_images(project, outputs["9"]["images"], map_types=map_types)
+                return self.save_text_images(project, outputs["9"]["images"], map_types=map_types, job=job)
             if job["operation"] == "llm_partner":
                 raw_text = outputs.get("9", {}).get("text", [])
                 text_content = "\n".join(str(item) for item in raw_text) if isinstance(raw_text, list) else str(raw_text)
@@ -1003,10 +1312,7 @@ class Workspace:
                     "endpoint": endpoint,
                 }
                 project["stages"].append(stage)
-                project.pop("error", None)
-                project["job"] = None
-                project["updated_at"] = _now_iso()
-                self.save(project)
+                self._finish_job(project, job)
                 return project
             item = outputs["9"]["images"][0]
             result_path = (self.output / item["subfolder"] / item["filename"]).resolve()
@@ -1058,12 +1364,9 @@ class Workspace:
                     stage["outside_changed_pixels"] = outside
                 stage["width"], stage["height"] = result.size
             project["stages"].append(stage)
-            project.pop("error", None)
+            self._finish_job(project, job)
         except Exception as error:
-            project["error"] = str(error)
-        project["job"] = None
-        project["updated_at"] = _now_iso()
-        self.save(project)
+            self._finish_job(project, job, error=error)
         return project
 
     def export_comfy_graph(self, project, data):
@@ -1099,8 +1402,8 @@ class Workspace:
             "summary": summary,
         }
 
-    def save_text_images(self, project, images, *, map_types=None):
-        job = project["job"]
+    def save_text_images(self, project, images, *, map_types=None, job=None):
+        job = job or project["job"]
         count = TEXT_IMAGE_COUNTS.get(job["operation"])
         if count is not None and len(images) != count:
             raise ValueError(f"Expected {count} generated images, received {len(images)}.")
@@ -1143,14 +1446,11 @@ class Workspace:
                 entry["map_type"] = map_types[idx]
             stages.append(entry)
         project["stages"].extend(stages)
-        project["job"] = None
-        project.pop("error", None)
-        project["updated_at"] = _now_iso()
-        self.save(project)
+        self._finish_job(project, job)
         return project
 
-    def save_media_result(self, project):
-        job = project["job"]
+    def save_media_result(self, project, job=None):
+        job = job or project["job"]
         directory = self.path(project["id"])
         snapshot = json.loads((directory / (job["id"] + ".json")).read_text())
         contract = studio_media.media_contract(snapshot["request"], self._catalog())
@@ -1168,20 +1468,27 @@ class Workspace:
                      "endpoint": contract["endpoint"], "requested": contract["arguments"], **facts}
             if not any(old["id"] == stage["id"] for old in project["stages"]):
                 project["stages"].append(stage)
-            project["job"] = None
-            project.pop("error", None)
+            self._finish_job(project, job)
         except Exception as error:
             job["state"] = "save_failed"
+            self._sync_jobs(project)
             project["error"] = "Generation completed; local download needs retry. " + str(error)[:900]
-        project["updated_at"] = _now_iso()
-        self.save(project)
+            project["updated_at"] = _now_iso()
+            self.save(project)
         return project
 
-    def retry_media_save(self, project):
-        if not (project.get("job") or {}).get("asset_url"):
+    def retry_media_save(self, project, job_id=None):
+        jobs = self._sync_jobs(project)
+        target_job = None
+        if job_id and job_id in jobs and jobs[job_id].get("asset_url"):
+            target_job = jobs[job_id]
+        else:
+            target_job = next((j for j in jobs.values() if isinstance(j, dict) and j.get("asset_url")), None)
+        if not target_job:
             raise ValueError("There is no completed media output to download again.")
-        project["job"]["state"] = "saving"
-        return self.save_media_result(project)
+        target_job["state"] = "saving"
+        self._sync_jobs(project)
+        return self.save_media_result(project, job=target_job)
 
     def refresh(self, force=False):
         if not CATALOG_LOCK.acquire(blocking=False):

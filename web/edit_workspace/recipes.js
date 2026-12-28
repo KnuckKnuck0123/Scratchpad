@@ -8,6 +8,56 @@ let linkedStage = null;
 let pendingDropPosition = null;
 const textStageCache = new Map();
 const textStageFetching = new Set();
+const inlineMeshViewers = new Map();
+const MAX_INLINE_3D = 3;
+
+function disposeInlineMesh(recipeId) {
+  const entry = inlineMeshViewers.get(recipeId);
+  if (!entry) return;
+  try { entry.viewer?.dispose?.(); } catch {}
+  if (entry.container) {
+    entry.container.hidden = true;
+    entry.container.replaceChildren();
+  }
+  inlineMeshViewers.delete(recipeId);
+}
+
+async function mountInlineMesh(recipeId, stage, container, onStatus) {
+  if (!stage?.file || !container) return;
+  const existing = inlineMeshViewers.get(recipeId);
+  if (existing && existing.file === stage.file) {
+    container.hidden = false;
+    return;
+  }
+  disposeInlineMesh(recipeId);
+  while (inlineMeshViewers.size >= MAX_INLINE_3D) {
+    const oldestKey = inlineMeshViewers.keys().next().value;
+    disposeInlineMesh(oldestKey);
+  }
+  container.hidden = false;
+  container.replaceChildren();
+  const loading = element("span", "Loading 3D…", "inline-mesh-trigger");
+  container.append(loading);
+  try {
+    const { loadMeshViewer } = await import("./mesh-viewer.bundle.js");
+    const viewer = await loadMeshViewer(container, media(stage.file));
+    loading.remove();
+    const ctrls = element("div", undefined, "inline-mesh-controls");
+    const resetBtn = element("button", "Reset", "video-ctrl-btn");
+    resetBtn.type = "button";
+    resetBtn.onclick = (e) => { e.stopPropagation(); viewer?.reset?.(); };
+    const fullBtn = element("button", "Full", "video-ctrl-btn");
+    fullBtn.type = "button";
+    fullBtn.onclick = guarded((e) => { e.stopPropagation(); return openMesh(stage); });
+    ctrls.append(resetBtn, fullBtn);
+    container.append(ctrls);
+    inlineMeshViewers.set(recipeId, { viewer, file: stage.file, container });
+    if (onStatus) onStatus(true);
+  } catch (err) {
+    loading.textContent = "3D preview unavailable";
+    if (onStatus) onStatus(false);
+  }
+}
 const allowsLarge = (definition) => !["edit", "remove", "cutout"].includes(definition.operation);
 
 window.selectedStageForRecipe = (recipeId) => {
@@ -66,7 +116,7 @@ window.PROMPT_PRESETS = [
 ];
 
 async function syncPromptToSiblings(sourceItem, definition) {
-  if (!project || project.job || !sourceItem) return;
+  if (!project || !sourceItem) return;
   const siblings = (project.canvas?.recipes || []).filter(r => r.id !== sourceItem.id && r.type === sourceItem.type);
   if (!siblings.length) return;
   if (typeof recordCanvasUndo === "function") recordCanvasUndo();
@@ -101,6 +151,7 @@ function isLocalLlmConfigured() {
 }
 
 function recipeCostBadge(item, definition) {
+  if (definition.utility_node) return definition.operation === "prompt_node" ? "TEXT" : definition.operation === "image_node" ? "IMG" : "FREE";
   if (definition.operation === "llm_partner") {
     if ((item.provider || "gemini") === "llm") return isLocalLlmConfigured() ? "LOCAL" : "LLM";
     return "GEMINI";
@@ -113,6 +164,9 @@ function recipeCostBadge(item, definition) {
 }
 
 function recipeDotClass(definition) {
+  if (definition.operation === "image_node") return "dot-media-node";
+  if (definition.operation === "prompt_node") return "dot-think";
+  if (["sticky_note", "section_frame"].includes(definition.operation)) return "dot-organize";
   if (definition.media_type === "video" || definition.media_type === "mesh" || definition.group === "Motion / 3D") {
     return "dot-media";
   }
@@ -133,38 +187,74 @@ function setButtonContent(button, iconName, text, size = 13) {
 }
 
 async function duplicateRecipe(item) {
-  if (!project || project.job || !item) return null;
-  const definition = recipeDefinitions.find(r => r.id === item.type);
-  if (!definition) return null;
+  if (!project || !item) return null;
+  const created = await duplicateRecipes([item]);
+  return created[0] || null;
+}
+
+async function duplicateRecipes(items) {
+  if (!project || !items?.length) return [];
   if (typeof recordCanvasUndo === "function") recordCanvasUndo();
   project.canvas.recipes ||= [];
-  const copy = JSON.parse(JSON.stringify(item));
-  copy.id = "recipe-" + crypto.randomUUID();
-  copy.position = {
-    x: Math.max(0, Math.round((item.position?.x || 0) + 36)),
-    y: Math.max(0, Math.round((item.position?.y || 0) + 36)),
+  const idMap = new Map();
+  const copies = [];
+  for (const item of items) {
+    const def = recipeDefinitions.find((r) => r.id === item.type);
+    if (!def) continue;
+    const copy = JSON.parse(JSON.stringify(item));
+    copy.id = "recipe-" + crypto.randomUUID();
+    copy.position = {
+      x: Math.max(0, Math.round((item.position?.x || 0) + 36)),
+      y: Math.max(0, Math.round((item.position?.y || 0) + 36)),
+    };
+    idMap.set(item.id, copy.id);
+    copies.push(copy);
+  }
+  const remapRef = (ref) => {
+    if (typeof ref !== "string" || !ref.startsWith("recipe:")) return ref;
+    const oldId = ref.slice(7);
+    return idMap.has(oldId) ? "recipe:" + idMap.get(oldId) : ref;
   };
-  project.canvas.recipes.push(copy);
+  for (const copy of copies) {
+    if (copy.input) copy.input = remapRef(copy.input);
+    if (Array.isArray(copy.inputs)) copy.inputs = copy.inputs.map(remapRef);
+    if (copy.prompt_source) copy.prompt_source = remapRef(copy.prompt_source);
+    if (copy.reference_source) copy.reference_source = remapRef(copy.reference_source);
+    project.canvas.recipes.push(copy);
+  }
   render();
-  if (typeof selectCard === "function") selectCard(copy.id);
+  if (typeof selectCards === "function") selectCards(copies.map((c) => c.id));
   await saveCanvas();
-  return copy;
+  return copies;
 }
 
 async function removeRecipe(recipeId) {
-  if (!project || project.job) throw new Error("Wait for the active run before removing a card.");
-  if (!project.canvas?.recipes?.some(r => r.id === recipeId)) return;
+  return removeRecipes([recipeId]);
+}
+
+async function removeRecipes(recipeIds) {
+  if (!project || !recipeIds?.length) return;
+  const targets = recipeIds.filter((id) => project.canvas?.recipes?.some((r) => r.id === id));
+  if (!targets.length) return;
+  for (const id of targets) {
+    if (typeof window.jobForRecipe === "function" && window.jobForRecipe(id)) {
+      throw new Error("Wait for the active run on this card before removing it.");
+    }
+  }
   if (typeof recordCanvasUndo === "function") recordCanvasUndo();
-  project.canvas.recipes = project.canvas.recipes.filter(r => r.id !== recipeId);
-  if (inspectedRecipeId === recipeId) {
+  const targetSet = new Set(targets);
+  project.canvas.recipes = project.canvas.recipes.filter((r) => !targetSet.has(r.id));
+  if (inspectedRecipeId && targetSet.has(inspectedRecipeId)) {
     inspectedRecipeId = null;
     if ($("inspector")) $("inspector").hidden = true;
   }
-  if (typeof selectedCardId !== "undefined" && selectedCardId === recipeId) {
-    selectedCardId = null;
+  for (const id of targets) {
+    disposeInlineMesh(id);
+    if (typeof selectedCardIds !== "undefined") selectedCardIds.delete(id);
+    if (typeof selectedCardId !== "undefined" && selectedCardId === id) selectedCardId = null;
+    const parts = recipeNodes.get(id);
+    if (parts) { parts.card.remove(); recipeNodes.delete(id); }
   }
-  const parts = recipeNodes.get(recipeId);
-  if (parts) { parts.card.remove(); recipeNodes.delete(recipeId); }
   render();
   await saveCanvas();
 }
@@ -250,6 +340,13 @@ function buildRecipeRequest(item, definition) {
   }
   if (selected.length) req.stages = selected;
   if (item.reference_file) req.reference_file = item.reference_file;
+  if (item.reference_source) {
+    const resolvedRef = resolveInputStageRef(item.reference_source);
+    if (resolvedRef && resolvedRef !== "none") req.reference_stage = resolvedRef;
+  }
+  if (definition.operation === "local_crop" && item.crop_rect) {
+    req.crop_rect = item.crop_rect;
+  }
   if (["text_image", "text_image_four", "sketch_render", "render", "edit", "remove"].includes(definition.operation)) {
     if (item.aspect_ratio && item.aspect_ratio !== "auto") {
       req.aspect_ratio = item.aspect_ratio;
@@ -270,7 +367,7 @@ function buildRecipeRequest(item, definition) {
 }
 
 async function addRecipe(definition, inputStage = null, customPosition = null) {
-  if (!project || project.job) throw new Error("Open an image and wait for the active stage before adding a node.");
+  if (!project) throw new Error("Board is still loading. Try again in a moment.");
   if (typeof recordCanvasUndo === "function") recordCanvasUndo();
   project.canvas.recipes ||= [];
   const id = "recipe-" + crypto.randomUUID();
@@ -279,9 +376,10 @@ async function addRecipe(definition, inputStage = null, customPosition = null) {
     ? { x: Math.max(0, Math.round(customPosition.x)), y: Math.max(0, Math.round(customPosition.y)) }
     : { x: 400 + (index % 3) * 340, y: 48 + Math.floor(index / 3) * 380 };
   const isTextInput = inputStage?.media_type === "text";
-  const defaultInput = (definition.optional_input || definition.image_optional || definition.text_only)
+  const hasVisibleSource = !$("source-card")?.hidden;
+  const defaultInput = (definition.optional_input || definition.image_optional || definition.text_only || definition.utility_node)
     ? ""
-    : (definition.media_type ? "selected" : project.active_base || "source");
+    : (definition.media_type ? "selected" : (hasVisibleSource ? (project.active_base || "source") : ""));
   const item = {
     id,
     type: definition.id,
@@ -290,12 +388,33 @@ async function addRecipe(definition, inputStage = null, customPosition = null) {
     endpoint: definition.endpoint,
     position: pos,
   };
+  if (definition.operation === "local_crop") {
+    item.crop_rect = { x: 0.15, y: 0.15, w: 0.7, h: 0.7 };
+  }
+  if (definition.operation === "wipe_compare") {
+    item.inputs = inputStage && !isTextInput ? [inputStage.id, ""] : ["", ""];
+    item.wipe_pos = 50;
+  }
+  if (definition.operation === "sticky_note") {
+    item.note_color = "yellow";
+    item.title = "Note";
+  }
+  if (definition.operation === "section_frame") {
+    item.title = "Exploration";
+    item.frame_color = "default";
+    item.frame_size = { w: 540, h: 380 };
+  }
   if (isTextInput) {
     item.prompt_source = inputStage.id;
     const rid = inputStage.id.startsWith("recipe:") ? inputStage.id.slice(7) : inputStage.recipe_id;
-    const llmStage = rid ? project.stages.filter(s => s.recipe_id === rid && s.media_type === "text").at(-1) : null;
-    const cached = llmStage && fetchStageText(llmStage);
-    if (cached) item.prompt = cached;
+    const srcRecipe = rid ? project.canvas.recipes.find((r) => r.id === rid) : null;
+    if (srcRecipe?.type === "prompt-node") {
+      item.prompt = srcRecipe.prompt || "";
+    } else {
+      const llmStage = rid ? project.stages.filter(s => s.recipe_id === rid && s.media_type === "text").at(-1) : null;
+      const cached = llmStage && fetchStageText(llmStage);
+      if (cached) item.prompt = cached;
+    }
   }
   if (definition.operation === "llm_partner") {
     item.provider = definition.provider || "gemini";
@@ -672,12 +791,35 @@ function renderInspector() {
 }
 
 function makeRecipeCard(item, definition) {
-  const isLlm = definition.operation === "llm_partner";
-  const isTextMedia = definition.media_type === "text";
+  const op = definition.operation;
+  const isLlm = op === "llm_partner";
+  const isTextMedia = definition.media_type === "text" && op !== "prompt_node";
+  const isImageNode = op === "image_node";
+  const isPromptNode = op === "prompt_node";
+  const isCropNode = op === "local_crop";
+  const isWipeNode = op === "wipe_compare";
+  const isSticky = op === "sticky_note";
+  const isFrame = op === "section_frame";
   const card = element("section", undefined, "node recipe-node");
   card.id = item.id; card.dataset.node = item.id;
-  card.dataset.operation = definition.operation;
-  card.addEventListener("pointerdown", () => {
+  card.dataset.operation = op;
+  if (isImageNode) card.classList.add("is-image-node");
+  if (isPromptNode) card.classList.add("is-prompt-node");
+  if (isSticky) {
+    card.classList.add("is-sticky-note");
+    card.dataset.noteColor = item.note_color || "yellow";
+  }
+  if (isFrame) {
+    card.classList.add("is-section-frame");
+    card.dataset.frameColor = item.frame_color || "default";
+    const fsize = item.frame_size || { w: 540, h: 380 };
+    card.style.width = fsize.w + "px";
+    card.style.height = fsize.h + "px";
+  }
+  if (item.hero && !isSticky && !isFrame) card.classList.add("is-hero");
+  card.addEventListener("pointerdown", (e) => {
+    if (e.shiftKey) return;
+    if (typeof selectedCardIds !== "undefined" && selectedCardIds.has(item.id)) return;
     if (typeof selectCard === "function") selectCard(item.id);
   });
 
@@ -694,13 +836,23 @@ function makeRecipeCard(item, definition) {
     return btn;
   };
   const duplicateBtn = makeQuickBtn("copy", "Dup", "Duplicate card (Ctrl+D)", guarded(() => duplicateRecipe(item)));
+  const quickHeroBtn = makeQuickBtn(item.hero ? "minimize2" : "maximize2", "2×", "Toggle 1× / 2× Hero size", guarded(async () => {
+    item.hero = !item.hero;
+    card.classList.toggle("is-hero", !!item.hero);
+    setButtonContent(quickHeroBtn, item.hero ? "minimize2" : "maximize2", typeof uiIcon === "function" ? "" : "2×", 13);
+    arrange();
+    await saveCanvas();
+  }));
+  quickHeroBtn.hidden = isSticky || isFrame;
   const quickSyncBtn = makeQuickBtn("layers", "Sync", "Sync prompt to sibling cards", guarded(() => syncPromptToSiblings(item, definition)));
   quickSyncBtn.hidden = true;
   const quickInspectBtn = makeQuickBtn("sliders", "Cfg", "Inspect inputs & parameters", () => openInspector(item.id));
+  quickInspectBtn.hidden = isSticky || isFrame;
   const quickComfyBtn = makeQuickBtn("comfy", "Comfy", "Open in ComfyUI", guarded(async () => {
     const stage = window.selectedStageForRecipe(item.id);
     await openInComfy({ ...buildRecipeRequest(item, definition), ...(stage ? { stage_id: stage.id } : {}) });
   }));
+  quickComfyBtn.hidden = isSticky || isFrame || isImageNode || isPromptNode || isWipeNode;
   const quickCopyBtn = makeQuickBtn("clipboard", "Copy", "Copy image to clipboard", guarded(async () => {
     const stage = window.selectedStageForRecipe(item.id);
     if (!stage?.file || typeof window.copyImageToClipboard !== "function") return;
@@ -720,17 +872,125 @@ function makeRecipeCard(item, definition) {
   setButtonContent(quickDownloadBtn, "download", typeof uiIcon === "function" ? "" : "DL", 13);
   quickDownloadBtn.onpointerdown = (event) => event.stopPropagation();
   const removeBtn = makeQuickBtn("trash", "×", "Remove card", guarded(() => removeRecipe(item.id)));
-  quickbar.append(duplicateBtn, quickSyncBtn, quickExpandBtn, quickInspectBtn, quickComfyBtn, quickCopyBtn, quickDownloadBtn, removeBtn);
+  if (isSticky) {
+    const swatches = element("div", undefined, "note-swatch-row");
+    for (const sw of ["yellow", "cyan", "coral", "neutral"]) {
+      const sb = element("button", "", "note-swatch-btn");
+      sb.type = "button";
+      sb.dataset.swatch = sw;
+      sb.title = "Note color: " + sw;
+      sb.onclick = (e) => {
+        e.stopPropagation();
+        item.note_color = sw;
+        card.dataset.noteColor = sw;
+        saveSoon();
+      };
+      swatches.append(sb);
+    }
+    quickbar.append(swatches);
+  }
+  quickbar.append(duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickInspectBtn, quickComfyBtn, quickCopyBtn, quickDownloadBtn, removeBtn);
   card.append(quickbar);
 
   const heading = element("h2", undefined, "node-title");
-  if (!definition.text_only || definition.prompt) heading.append(element("span", undefined, "port in"));
+  if (!isImageNode && !isPromptNode && !isSticky && !isFrame && (!definition.text_only || definition.prompt)) {
+    heading.append(element("span", undefined, "port in"));
+  }
+  if (definition.reference) {
+    const refPort = element("span", undefined, "port in port-ref");
+    refPort.dataset.port = "ref";
+    refPort.title = "Style Reference input — wire any Image card here";
+    card.append(refPort);
+  }
   const dot = element("span", undefined, "node-dot " + recipeDotClass(definition));
   dot.setAttribute("aria-hidden", "true");
-  heading.append(dot, element("span", definition.title));
+  heading.append(dot);
+  let titleSpan, frameTitleInput;
+  if (isFrame) {
+    frameTitleInput = element("input", undefined, "frame-title-input");
+    frameTitleInput.type = "text";
+    frameTitleInput.value = item.title || "Exploration";
+    frameTitleInput.maxLength = 80;
+    frameTitleInput.onpointerdown = (e) => e.stopPropagation();
+    frameTitleInput.oninput = () => { item.title = frameTitleInput.value; saveSoon(); };
+    heading.append(frameTitleInput);
+  } else {
+    titleSpan = element("span", item.title || definition.title);
+    heading.append(titleSpan);
+  }
   const costBadge = element("span", recipeCostBadge(item, definition), "cost-badge");
-  heading.append(costBadge, element("span", undefined, "port out"));
+  if (isSticky || isFrame) {
+    costBadge.hidden = true;
+  }
+  heading.append(costBadge);
+  if (!isSticky && !isFrame && !isWipeNode) {
+    heading.append(element("span", undefined, "port out"));
+  }
   card.append(heading);
+
+  if (isFrame) {
+    const resizeGrip = element("div", undefined, "frame-resize-handle");
+    resizeGrip.title = "Drag to resize frame";
+    card.append(resizeGrip);
+    $("board").append(card);
+    recipeNodes.set(item.id, {
+      item, definition, card, frameTitleInput, costBadge,
+      duplicateBtn, quickHeroBtn, removeBtn, variants: element("div"),
+      emptyBox: element("div"), image: element("img"), video: element("video"),
+      updateRunButtonLabel: () => {},
+    });
+    return recipeNodes.get(item.id);
+  }
+
+  if (isSticky) {
+    const noteBody = element("div", undefined, "node-body");
+    const noteArea = element("textarea", undefined, "sticky-note-textarea");
+    noteArea.placeholder = "Write a note or workshop callout…";
+    noteArea.value = item.prompt || "";
+    noteArea.onpointerdown = (e) => e.stopPropagation();
+    noteArea.oninput = () => { item.prompt = noteArea.value; saveSoon(); };
+    noteBody.append(noteArea);
+    card.append(noteBody);
+    $("board").append(card);
+    recipeNodes.set(item.id, {
+      item, definition, card, prompt: noteArea, costBadge,
+      duplicateBtn, quickHeroBtn, removeBtn, variants: element("div"),
+      emptyBox: element("div"), image: element("img"), video: element("video"),
+      updateRunButtonLabel: () => {},
+    });
+    return recipeNodes.get(item.id);
+  }
+
+  if (isPromptNode) {
+    const pBody = element("div", undefined, "node-body");
+    const pArea = element("textarea", undefined, "prompt-node-input");
+    pArea.placeholder = "Master prompt — wire the + port into multiple cards to drive them together…";
+    pArea.value = item.prompt || "";
+    pArea.onpointerdown = (e) => e.stopPropagation();
+    const syncPill = element("span", "Not wired yet", "prompt-sync-pill");
+    pArea.oninput = () => {
+      item.prompt = pArea.value;
+      const refKey = "recipe:" + item.id;
+      for (const child of project?.canvas?.recipes || []) {
+        if (child.prompt_source === refKey) {
+          child.prompt = item.prompt;
+          const cp = recipeNodes.get(child.id);
+          if (cp?.prompt && document.activeElement !== cp.prompt) cp.prompt.value = item.prompt;
+        }
+      }
+      saveSoon();
+    };
+    pBody.append(pArea, syncPill);
+    card.append(pBody);
+    $("board").append(card);
+    recipeNodes.set(item.id, {
+      item, definition, card, prompt: pArea, syncPill, costBadge,
+      duplicateBtn, quickHeroBtn, quickInspectBtn, removeBtn, variants: element("div"),
+      emptyBox: element("div"), image: element("img"), video: element("video"),
+      updateRunButtonLabel: () => {},
+    });
+    return recipeNodes.get(item.id);
+  }
 
   const image = element("img", undefined, "preview"); image.alt = definition.title + " result"; image.hidden = true; image.onload = arrange;
   image.onclick = (event) => {
@@ -928,17 +1188,22 @@ function makeRecipeCard(item, definition) {
     let text = "Generate";
     if (isLlm) {
       text = ((item.provider || "gemini") === "llm" && isLocalLlmConfigured()) ? "Run Local" : "Run";
+    } else if (definition.generate_label && op === "local_crop") {
+      text = definition.generate_label;
     } else if (["cutout", "compare", "local_canny", "local_upscale"].includes(definition.operation)) {
       text = definition.operation === "compare" ? "Build Board" : "Run Free";
     }
-    setButtonContent(runButton, "sparkles", text, 13);
+    setButtonContent(runButton, isCropNode ? "crop" : "sparkles", text, 13);
   }
   updateRunButtonLabel();
+  runButton.hidden = isImageNode || isWipeNode;
   runButton.onclick = guarded(async () => {
-    if (project.job) return;
+    if (typeof window.jobForRecipe === "function" && window.jobForRecipe(item.id)) return;
     $("error").hidden = true;
     await saveMask(); await saveCanvas();
-    if (definition.reference === true && !item.reference_file) throw new Error("Add a style reference in the Inspector before running.");
+    if (definition.reference === true && !item.reference_file && !item.reference_source) {
+      throw new Error("Wire an Image card to the amber REF port or add a style reference in the Inspector.");
+    }
     await submitRun(buildRecipeRequest(item, definition));
   });
   actions.append(runButton);
@@ -1041,6 +1306,182 @@ function makeRecipeCard(item, definition) {
 
   const nodeMedia = element("div", undefined, "node-media");
   if (sketchComparison) nodeMedia.append(sketchComparison);
+
+  let dropZone, fileInput;
+  if (isImageNode) {
+    dropZone = element("div", undefined, "image-drop-zone");
+    dropZone.append(typeof uiIcon === "function" ? uiIcon("upload", 20) : element("span", "+"));
+    dropZone.append(element("span", "Drop, paste (Ctrl+V), or click to upload image"));
+    fileInput = element("input");
+    fileInput.type = "file";
+    fileInput.accept = "image/*";
+    fileInput.hidden = true;
+    fileInput.onchange = guarded(async () => {
+      const f = fileInput.files?.[0];
+      fileInput.value = "";
+      if (f && typeof window.spawnImageFilesOnBoard === "function") {
+        await window.spawnImageFilesOnBoard([f], null, null, item.id);
+      }
+    });
+    dropZone.onclick = (e) => { e.stopPropagation(); fileInput.click(); };
+    dropZone.onpointerdown = (e) => e.stopPropagation();
+    nodeMedia.append(dropZone, fileInput);
+  }
+
+  let cropStage, cropImg, cropBox;
+  if (isCropNode) {
+    cropStage = element("div", undefined, "crop-stage");
+    cropStage.hidden = true;
+    cropStage.onpointerdown = (e) => e.stopPropagation();
+    cropImg = element("img");
+    cropImg.alt = "Crop source";
+    cropBox = element("div", undefined, "crop-box");
+    for (const corner of ["nw", "ne", "sw", "se"]) {
+      const h = element("span", undefined, "crop-handle");
+      h.dataset.corner = corner;
+      cropBox.append(h);
+    }
+    const syncCropBox = () => {
+      const r = item.crop_rect || { x: 0.15, y: 0.15, w: 0.7, h: 0.7 };
+      cropBox.style.left = (r.x * 100) + "%";
+      cropBox.style.top = (r.y * 100) + "%";
+      cropBox.style.width = (r.w * 100) + "%";
+      cropBox.style.height = (r.h * 100) + "%";
+    };
+    let cropDrag = null;
+    cropBox.onpointerdown = (e) => {
+      e.stopPropagation();
+      const bounds = cropStage.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const r = { ...(item.crop_rect || { x: 0.15, y: 0.15, w: 0.7, h: 0.7 }) };
+      cropDrag = {
+        mode: e.target.dataset?.corner || "move",
+        startX: e.clientX,
+        startY: e.clientY,
+        bounds,
+        start: r,
+      };
+      cropBox.setPointerCapture(e.pointerId);
+    };
+    cropBox.onpointermove = (e) => {
+      if (!cropDrag) return;
+      e.stopPropagation();
+      const dx = (e.clientX - cropDrag.startX) / cropDrag.bounds.width;
+      const dy = (e.clientY - cropDrag.startY) / cropDrag.bounds.height;
+      let { x, y, w, h } = cropDrag.start;
+      const minSz = 0.08;
+      if (cropDrag.mode === "move") {
+        x = Math.max(0, Math.min(1 - w, x + dx));
+        y = Math.max(0, Math.min(1 - h, y + dy));
+      } else {
+        if (cropDrag.mode.includes("e")) w = Math.max(minSz, Math.min(1 - x, w + dx));
+        if (cropDrag.mode.includes("s")) h = Math.max(minSz, Math.min(1 - y, h + dy));
+        if (cropDrag.mode.includes("w")) {
+          const nx = Math.max(0, Math.min(x + w - minSz, x + dx));
+          w = w + (x - nx);
+          x = nx;
+        }
+        if (cropDrag.mode.includes("n")) {
+          const ny = Math.max(0, Math.min(y + h - minSz, y + dy));
+          h = h + (y - ny);
+          y = ny;
+        }
+      }
+      item.crop_rect = { x: +x.toFixed(4), y: +y.toFixed(4), w: +w.toFixed(4), h: +h.toFixed(4) };
+      syncCropBox();
+    };
+    cropBox.onpointerup = cropBox.onpointercancel = () => {
+      if (!cropDrag) return;
+      cropDrag = null;
+      saveSoon();
+    };
+    cropStage.append(cropImg, cropBox);
+    nodeMedia.append(cropStage);
+
+    const presets = element("div", undefined, "crop-presets-row");
+    for (const [label, ratio] of [["Free", null], ["1:1", 1], ["4:3", 4 / 3], ["16:9", 16 / 9]]) {
+      const chip = element("button", label, "preset-chip");
+      chip.type = "button";
+      chip.onclick = () => {
+        if (!ratio) {
+          item.crop_rect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+        } else {
+          const iw = cropImg.naturalWidth || 4;
+          const ih = cropImg.naturalHeight || 3;
+          const targetNorm = ratio / (iw / ih);
+          let w = 0.8;
+          let h = w / targetNorm;
+          if (h > 0.85) { h = 0.85; w = h * targetNorm; }
+          item.crop_rect = { x: +((1 - w) / 2).toFixed(4), y: +((1 - h) / 2).toFixed(4), w: +w.toFixed(4), h: +h.toFixed(4) };
+        }
+        syncCropBox();
+        saveSoon();
+      };
+      presets.append(chip);
+    }
+    body.insertBefore(presets, actions);
+  }
+
+  let wipeStage, wipeBeforeImg, wipeAfterImg, wipeDivider;
+  if (isWipeNode) {
+    wipeStage = element("div", undefined, "wipe-card-stage");
+    wipeStage.hidden = true;
+    wipeStage.onpointerdown = (e) => e.stopPropagation();
+    wipeBeforeImg = element("img", undefined, "wipe-before");
+    wipeBeforeImg.alt = "Before";
+    wipeAfterImg = element("img", undefined, "wipe-after");
+    wipeAfterImg.alt = "After";
+    wipeDivider = element("div", undefined, "wipe-divider");
+    wipeDivider.append(element("span", "‹›", "wipe-grip"));
+    const applyWipe = (pct) => {
+      const clamped = Math.max(0, Math.min(100, pct));
+      item.wipe_pos = Math.round(clamped * 10) / 10;
+      wipeDivider.style.left = clamped + "%";
+      wipeAfterImg.style.clipPath = "inset(0 0 0 " + clamped + "%)";
+    };
+    let wiping = false;
+    wipeDivider.onpointerdown = (e) => {
+      e.stopPropagation();
+      wiping = true;
+      wipeDivider.setPointerCapture(e.pointerId);
+    };
+    wipeDivider.onpointermove = (e) => {
+      if (!wiping) return;
+      e.stopPropagation();
+      const rect = wipeStage.getBoundingClientRect();
+      if (rect.width > 0) applyWipe(((e.clientX - rect.left) / rect.width) * 100);
+    };
+    wipeDivider.onpointerup = wipeDivider.onpointercancel = () => {
+      if (!wiping) return;
+      wiping = false;
+      saveSoon();
+    };
+    wipeStage.append(wipeBeforeImg, wipeAfterImg, element("span", "BEFORE", "wipe-badge before"), element("span", "AFTER", "wipe-badge after"), wipeDivider);
+    nodeMedia.append(wipeStage);
+  }
+
+  let inlineMeshStage, inlineMeshBtn;
+  if (definition.media_type === "mesh") {
+    inlineMeshStage = element("div", undefined, "inline-mesh-stage");
+    inlineMeshStage.hidden = true;
+    inlineMeshStage.onpointerdown = (e) => e.stopPropagation();
+    inlineMeshStage.addEventListener("wheel", (e) => e.stopPropagation(), { passive: false });
+    inlineMeshBtn = element("button", "Orbit 3D", "inline-mesh-trigger");
+    inlineMeshBtn.type = "button";
+    inlineMeshBtn.hidden = true;
+    inlineMeshBtn.onpointerdown = (e) => e.stopPropagation();
+    inlineMeshBtn.onclick = guarded(async (e) => {
+      e.stopPropagation();
+      const st = window.selectedStageForRecipe(item.id);
+      if (st?.media_type === "mesh") {
+        inlineMeshBtn.hidden = true;
+        image.hidden = true;
+        await mountInlineMesh(item.id, st, inlineMeshStage);
+      }
+    });
+    nodeMedia.append(inlineMeshStage, inlineMeshBtn);
+  }
+
   nodeMedia.append(image, video, videoOverlay, mediaCaptionBar, emptyBox);
 
   const runningOverlay = element("div", undefined, "running-overlay");
@@ -1070,10 +1511,12 @@ function makeRecipeCard(item, definition) {
   recipeNodes.set(item.id, {
     item, definition, model, modelPill, modelPillLabel, card, nodeMedia, runningOverlay, runningOverlayText,
     versionBar, prevVerBtn, verLabel, nextVerBtn, image, video, videoOverlay, videoPlayBtn, videoAudioBtn,
-    syncVideoButtons, mediaCaptionBar, emptyBox,
+    syncVideoButtons, mediaCaptionBar, emptyBox, dropZone, fileInput,
+    cropStage, cropImg, cropBox, wipeStage, wipeBeforeImg, wipeAfterImg, wipeDivider,
+    inlineMeshStage, inlineMeshBtn, titleSpan,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
     sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
-    inspectMesh, inspectBtn, duplicateBtn, quickSyncBtn, quickExpandBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
+    inspectMesh, inspectBtn, duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
   });
   return recipeNodes.get(item.id);
 }
@@ -1103,8 +1546,47 @@ function renderRecipeCards() {
     const definition = recipeDefinitions.find(recipe => recipe.id === item.type);
     if (!definition) continue;
     let parts = recipeNodes.get(item.id);
-    if (parts && parts.item !== item) { parts.card.remove(); recipeNodes.delete(item.id); parts = null; }
+    if (parts && parts.item !== item) {
+      disposeInlineMesh(item.id);
+      parts.card.remove();
+      recipeNodes.delete(item.id);
+      parts = null;
+    }
     parts ||= makeRecipeCard(item, definition);
+    const op = definition.operation;
+    parts.card.classList.toggle("is-hero", !!item.hero && !["sticky_note", "section_frame"].includes(op));
+    if (parts.quickHeroBtn) {
+      setButtonContent(parts.quickHeroBtn, item.hero ? "minimize2" : "maximize2", typeof uiIcon === "function" ? "" : "2×", 13);
+    }
+    if (parts.titleSpan) parts.titleSpan.textContent = item.title || definition.title;
+    if (op === "section_frame") {
+      if (parts.frameTitleInput && document.activeElement !== parts.frameTitleInput) parts.frameTitleInput.value = item.title || "Exploration";
+      const fsize = item.frame_size || { w: 540, h: 380 };
+      parts.card.style.width = fsize.w + "px";
+      parts.card.style.height = fsize.h + "px";
+      parts.card.style.left = item.position.x + "px";
+      parts.card.style.top = item.position.y + "px";
+      parts.card.classList.toggle("selected", typeof selectedCardIds !== "undefined" ? selectedCardIds.has(item.id) : selectedCardId === item.id);
+      continue;
+    }
+    if (op === "sticky_note") {
+      parts.card.dataset.noteColor = item.note_color || "yellow";
+      if (parts.prompt && document.activeElement !== parts.prompt) parts.prompt.value = item.prompt || "";
+      parts.card.style.left = item.position.x + "px";
+      parts.card.style.top = item.position.y + "px";
+      parts.card.classList.toggle("selected", typeof selectedCardIds !== "undefined" ? selectedCardIds.has(item.id) : selectedCardId === item.id);
+      continue;
+    }
+    if (op === "prompt_node") {
+      if (parts.prompt && document.activeElement !== parts.prompt) parts.prompt.value = item.prompt || "";
+      const refKey = "recipe:" + item.id;
+      const count = items.filter((r) => r.prompt_source === refKey).length;
+      if (parts.syncPill) parts.syncPill.textContent = count > 0 ? "Synced to " + count + (count === 1 ? " card" : " cards") : "Wire + to drive prompts";
+      parts.card.style.left = item.position.x + "px";
+      parts.card.style.top = item.position.y + "px";
+      parts.card.classList.toggle("selected", typeof selectedCardIds !== "undefined" ? selectedCardIds.has(item.id) : selectedCardId === item.id);
+      continue;
+    }
     updateRecipeModel(parts);
     parts.costBadge.textContent = recipeCostBadge(item, definition);
     parts.updateRunButtonLabel();
@@ -1216,8 +1698,40 @@ function renderRecipeCards() {
     parts.activeStage = stage && (stage.media_type || "image") === "image" ? stage : null;
     parts.beforeStage = beforeStage;
 
-    const showImage = !isTextMedia && !definition.text_only && !hasVariations && !parts.sketch && (!!stage || !!definition.media_type) && stage?.media_type !== "video";
-    parts.image.hidden = !showImage;
+    const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && (!!stage || !!definition.media_type) && stage?.media_type !== "video";
+    parts.image.hidden = !showImage || (op === "mesh" && inlineMeshViewers.has(item.id));
+    if (parts.dropZone) parts.dropZone.hidden = !!(op === "image_node" && stage);
+    if (parts.inlineMeshBtn) parts.inlineMeshBtn.hidden = !(op === "mesh" && stage?.media_type === "mesh" && !inlineMeshViewers.has(item.id));
+    if (parts.cropStage) {
+      const srcRef = resolveInputStageRef(selected[0]);
+      const srcStage = srcRef && srcRef !== "source" ? project.stages.find((s) => s.id === srcRef) : null;
+      const srcFile = srcStage?.file || (srcRef === "source" ? "source.png" : null);
+      const showCrop = !!(op === "local_crop" && !stage && srcFile);
+      parts.cropStage.hidden = !showCrop;
+      if (showCrop) {
+        parts.cropImg.src = media(srcFile);
+        const r = item.crop_rect || { x: 0.15, y: 0.15, w: 0.7, h: 0.7 };
+        parts.cropBox.style.left = (r.x * 100) + "%";
+        parts.cropBox.style.top = (r.y * 100) + "%";
+        parts.cropBox.style.width = (r.w * 100) + "%";
+        parts.cropBox.style.height = (r.h * 100) + "%";
+      }
+    }
+    if (parts.wipeStage) {
+      const refs = (Array.isArray(item.inputs) ? item.inputs : []).map(resolveInputStageRef).filter(Boolean);
+      const getFile = (ref) => ref === "source" ? "source.png" : project.stages.find((s) => s.id === ref)?.file;
+      const f1 = refs[0] ? getFile(refs[0]) : null;
+      const f2 = refs[1] ? getFile(refs[1]) : null;
+      const showWipe = !!(f1 && f2);
+      parts.wipeStage.hidden = !showWipe;
+      if (showWipe) {
+        parts.wipeBeforeImg.src = media(f1);
+        parts.wipeAfterImg.src = media(f2);
+        const pct = Number.isFinite(item.wipe_pos) ? item.wipe_pos : 50;
+        parts.wipeDivider.style.left = pct + "%";
+        parts.wipeAfterImg.style.clipPath = "inset(0 0 0 " + pct + "%)";
+      }
+    }
     parts.image.style.cursor = parts.activeStage ? "zoom-in" : "";
     parts.image.title = parts.activeStage ? "Click to inspect full-resolution image" : "";
     if (parts.renderedSketch) {
@@ -1277,7 +1791,7 @@ function renderRecipeCards() {
       }
     }
 
-    parts.emptyBox.hidden = !!parts.sketch || showImage || !parts.video.hidden || hasVariations || (isTextMedia && !!stage);
+    parts.emptyBox.hidden = !!parts.sketch || showImage || !parts.video.hidden || hasVariations || (isTextMedia && !!stage) || !!(parts.dropZone) || !!(parts.cropStage && !parts.cropStage.hidden) || !!(parts.wipeStage && !parts.wipeStage.hidden);
 
     if (isTextMedia && parts.llmOutputBox) {
       if (stage) {
@@ -1304,7 +1818,7 @@ function renderRecipeCards() {
     parts.status.hidden = !parts.status.textContent;
     parts.card.style.left = item.position.x + "px";
     parts.card.style.top = item.position.y + "px";
-    parts.card.classList.toggle("selected", typeof selectedCardId !== "undefined" && selectedCardId === item.id);
+    parts.card.classList.toggle("selected", typeof selectedCardIds !== "undefined" ? selectedCardIds.has(item.id) : (typeof selectedCardId !== "undefined" && selectedCardId === item.id));
   }
 
   recipeControls();
@@ -1401,17 +1915,18 @@ function updateRunAllButton() {
   const label = isPartial ? "Run " + entries.length + " Remaining" : "Run All (" + entries.length + ")";
   setButtonContent(btn, "sparkles", label, 14);
   btn.hidden = false;
-  btn.disabled = !!project?.job || (typeof opening !== "undefined" && opening);
+  btn.disabled = (typeof opening !== "undefined" && opening);
 }
 window.updateRunAllButton = updateRunAllButton;
 
 function recipeControls() {
-  $("recipes-open").disabled = !project || !!project.job;
+  $("recipes-open").disabled = !project;
   for (const parts of recipeNodes.values()) {
-    for (const control of [parts.runButton, parts.maskButton, parts.send, parts.model, parts.modelPill, parts.duplicateBtn, parts.quickSyncBtn, parts.removeBtn, parts.providerSelect, parts.roleSelect, ...parts.variants.querySelectorAll("button")]) {
-      if (control) control.disabled = !!project?.job;
+    const cardBusy = !!(typeof window.jobForRecipe === "function" && window.jobForRecipe(parts.item.id));
+    for (const control of [parts.runButton, parts.maskButton, parts.send, parts.model, parts.modelPill, parts.duplicateBtn, parts.quickSyncBtn, parts.removeBtn, parts.providerSelect, parts.roleSelect, ...(parts.variants?.querySelectorAll?.("button") || [])]) {
+      if (control) control.disabled = cardBusy;
     }
-    if (parts.model && !selectedModelAvailable(parts.model)) {
+    if (parts.model && !selectedModelAvailable(parts.model) && parts.runButton) {
       parts.runButton.disabled = true;
     }
   }
@@ -1442,11 +1957,12 @@ function appendRecipeWire(from, to, meta) {
   const x1 = from.offsetLeft + from.offsetWidth;
   const y1 = from.offsetTop + 18;
   const x2 = to.offsetLeft;
-  const y2 = to.offsetTop + 18;
+  const y2 = meta.linkKind === "reference_source" ? (to.offsetTop + 56) : (to.offsetTop + 18);
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.setAttribute("d", `M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`);
   path.classList.add("active", "recipe-wire");
   if (meta.linkKind === "prompt_source") path.classList.add("prompt-wire");
+  if (meta.linkKind === "reference_source") path.classList.add("ref-wire");
   path.dataset.fromNode = from.dataset.node || from.id || "";
   path.dataset.toNode = to.dataset.node || to.id || "";
   path.dataset.toRecipe = meta.toRecipe;
@@ -1476,6 +1992,10 @@ function recipeConnections() {
     if (item.prompt_source) {
       const from = resolveSourceCardElement(item.prompt_source);
       appendRecipeWire(from, to, { toRecipe: item.id, linkKind: "prompt_source" });
+    }
+    if (item.reference_source) {
+      const from = resolveSourceCardElement(item.reference_source);
+      appendRecipeWire(from, to, { toRecipe: item.id, linkKind: "reference_source" });
     }
   }
 }

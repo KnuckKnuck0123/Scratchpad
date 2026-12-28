@@ -53,6 +53,8 @@ def dispatch(action, query, data=None):
                 return workspace.list_project_summaries(trashed=action == "trash")
             if action == "project":
                 return workspace.poll(workspace.read(query["id"]))
+            if action == "live-board":
+                return workspace.get_or_create_live_board()
             if action == "catalog":
                 catalog = json.loads((REPO / "catalog/fal_endpoint_catalog.json").read_text(encoding="utf-8"))
                 return {"generated": catalog["generated_at"], "count": len(catalog["models"]),
@@ -71,6 +73,10 @@ def dispatch(action, query, data=None):
         else:
             if action == "create":
                 return workspace.create(data)
+            if action == "live-board":
+                return workspace.get_or_create_live_board()
+            if action == "reset-board":
+                return workspace.reset_live_board(data)
             if action == "sample":
                 return workspace.sample()
             if action == "pavilion-sketch":
@@ -108,7 +114,11 @@ def dispatch(action, query, data=None):
             if action == "prepare":
                 return workspace.prepare(project, data)
             if action == "retry-save":
-                return workspace.retry_media_save(project)
+                return workspace.retry_media_save(project, job_id=data.get("job_id"))
+            if action == "add-image":
+                return workspace.add_media_image(project, data)
+            if action == "save-board":
+                return workspace.snapshot_board(project, data.get("name"))
             if action == "export-comfy-graph":
                 return workspace.export_comfy_graph(project, data)
             if action == "rename":

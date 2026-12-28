@@ -219,6 +219,45 @@
     moon: [
       { tag: "path", d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" },
     ],
+    crop: [
+      { tag: "path", d: "M6 2v14a2 2 0 0 0 2 2h14" },
+      { tag: "path", d: "M18 22V8a2 2 0 0 0-2-2H2" },
+    ],
+    sticky: [
+      { tag: "path", d: "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" },
+      { tag: "path", d: "M15 3v6h6" },
+    ],
+    frame: [
+      { tag: "rect", x: 3, y: 3, width: 18, height: 18, rx: 2, "stroke-dasharray": "4 3" },
+      { tag: "path", d: "M7 7h5" },
+    ],
+    pointer: [
+      { tag: "path", d: "m4 4 7 16 2.5-6.5L20 11 4 4Z" },
+    ],
+    hand: [
+      { tag: "path", d: "M18 11V6a2 2 0 0 0-4 0v4" },
+      { tag: "path", d: "M14 10V4a2 2 0 0 0-4 0v6" },
+      { tag: "path", d: "M10 10.5V6a2 2 0 0 0-4 0v8" },
+      { tag: "path", d: "M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" },
+    ],
+    maximize2: [
+      { tag: "path", d: "M15 3h6v6" },
+      { tag: "path", d: "M9 21H3v-6" },
+      { tag: "path", d: "m21 3-7 7" },
+      { tag: "path", d: "m3 21 7-7" },
+    ],
+    minimize2: [
+      { tag: "path", d: "M4 14h6v6" },
+      { tag: "path", d: "M20 10h-6V4" },
+      { tag: "path", d: "m14 10 7-7" },
+      { tag: "path", d: "m3 21 7-7" },
+    ],
+    wipe: [
+      { tag: "rect", x: 3, y: 4, width: 18, height: 16, rx: 2 },
+      { tag: "path", d: "M12 2v20" },
+      { tag: "path", d: "m9 12-2 2 2 2" },
+      { tag: "path", d: "m15 12 2 2-2 2" },
+    ],
   };
 
   function uiIcon(name, size = 14) {

@@ -9,17 +9,13 @@ let lastHoverWireKey = null;
 window.syncWireHighlights = function syncWireHighlights(hoverNodeKey) {
   if (hoverNodeKey !== undefined) lastHoverWireKey = hoverNodeKey || null;
   const activeKey = lastHoverWireKey || (typeof selectedCardId !== "undefined" ? selectedCardId : null);
-  let runningKey = typeof activeRunningCardId === "function" ? activeRunningCardId() : null;
-  if (runningKey) {
-    const runEl = document.getElementById(runningKey);
-    if (runEl?.dataset?.node) runningKey = runEl.dataset.node;
-  }
+  const runningKeys = typeof window.activeRunningCardIds === "function" ? window.activeRunningCardIds() : new Set();
   const paths = document.querySelectorAll("#connections path");
   for (const path of paths) {
     const fromKey = path.dataset.fromNode || "";
     const toKey = path.dataset.toNode || "";
     const isConnected = !!activeKey && (fromKey === activeKey || toKey === activeKey);
-    const isRunning = !!runningKey && toKey === runningKey;
+    const isRunning = runningKeys.has(toKey);
     path.classList.toggle("wire-connected", isConnected);
     path.classList.toggle("wire-running", isRunning);
   }
@@ -40,7 +36,7 @@ function buildStageObjForNode(nodeEl) {
   if (!key || !project) return null;
   const fromRecipe = project.canvas?.recipes?.find((r) => r.id === key);
   const fromDef = fromRecipe && recipeDefinitions.find((d) => d.id === fromRecipe.type);
-  const isTextSource = fromDef?.operation === "llm_partner";
+  const isTextSource = fromDef?.operation === "llm_partner" || fromDef?.operation === "prompt_node";
   const resolved = resolveWireOutputRef({ fromKey: key, fromRecipe, isTextSource });
   if (resolved.error) return { error: resolved.error };
   if (isTextSource) {
@@ -68,6 +64,17 @@ window.openCardContextMenu = function openCardContextMenu(nodeEl, clientX, clien
   if (recipe && def) {
     const stage = typeof window.selectedStageForRecipe === "function" ? window.selectedStageForRecipe(recipe.id) : null;
     items.push({ label: "Inspect parameters", icon: "sliders", run: () => openInspector(recipe.id) });
+    if (!["sticky_note", "section_frame"].includes(def.operation)) {
+      items.push({
+        label: recipe.hero ? "Restore 1× size" : "Expand 2× Hero size",
+        icon: recipe.hero ? "minimize2" : "maximize2",
+        run: guarded(async () => {
+          recipe.hero = !recipe.hero;
+          render();
+          await saveCanvas();
+        }),
+      });
+    }
     items.push({
       label: "Branch from output…",
       icon: "plus",
@@ -159,14 +166,16 @@ window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, 
         { label: "Muse Video 2 (Audio)", op: "video", endpoint: "meta/muse-video-2/image-to-video", dot: "dot-media" },
       ]
     : [
+        { label: "Image", id: "image-node", op: "image_node", dot: "dot-media-node" },
+        { label: "Shared Prompt", id: "prompt-node", op: "prompt_node", dot: "dot-think" },
         { label: "Sketch to Render", op: "sketch_render", dot: "dot-visualize" },
         { label: "Image Edit", id: "image-edit", op: "render", dot: "dot-edit" },
         { label: "Muse Video 2 (Audio)", op: "video", endpoint: "meta/muse-video-2/image-to-video", dot: "dot-media" },
         { label: "Image to 3D", op: "mesh", dot: "dot-media" },
-        { label: "Depth Map", op: "depth", dot: "dot-free" },
-        { label: "Extract PBR Maps", op: "pbr_extract", dot: "dot-free" },
-        { label: "Compare Models", op: "compare", dot: "dot-free" },
-        { label: "Upscale 2×", op: "upscale", dot: "dot-visualize" },
+        { label: "Crop / Detail", id: "crop-node", op: "local_crop", dot: "dot-free" },
+        { label: "Wipe Compare", id: "wipe-compare", op: "wipe_compare", dot: "dot-free" },
+        { label: "Note", id: "sticky-note", op: "sticky_note", dot: "dot-organize" },
+        { label: "Section Frame", id: "section-frame", op: "section_frame", dot: "dot-organize" },
       ];
 
   menu.replaceChildren();
@@ -243,7 +252,7 @@ function snapshotCanvas() {
 }
 
 function updateHistoryButtons() {
-  const busy = !project || !!project.job;
+  const busy = !project;
   if ($("canvas-undo")) $("canvas-undo").disabled = busy || canvasUndoStack.length === 0;
   if ($("canvas-redo")) $("canvas-redo").disabled = busy || canvasRedoStack.length === 0;
 }
@@ -268,7 +277,7 @@ function recordCanvasUndo() {
 }
 
 async function undoCanvas() {
-  if (!project || project.job || !canvasUndoStack.length) return;
+  if (!project || !canvasUndoStack.length) return;
   canvasRedoStack.push(snapshotCanvas());
   project.canvas = canvasUndoStack.pop();
   selectedWire = null;
@@ -282,7 +291,7 @@ async function undoCanvas() {
 }
 
 async function redoCanvas() {
-  if (!project || project.job || !canvasRedoStack.length) return;
+  if (!project || !canvasRedoStack.length) return;
   canvasUndoStack.push(snapshotCanvas());
   project.canvas = canvasRedoStack.pop();
   selectedWire = null;
@@ -313,12 +322,14 @@ function syncSelectedWireClass() {
 }
 
 async function disconnectWire(meta) {
-  if (!project || project.job || !meta) return;
+  if (!project || !meta) return;
   const item = project.canvas.recipes?.find(r => r.id === meta.toRecipe);
   if (!item) return;
   recordCanvasUndo();
   if (meta.linkKind === "prompt_source") {
     delete item.prompt_source;
+  } else if (meta.linkKind === "reference_source") {
+    delete item.reference_source;
   } else if (meta.linkKind === "inputs" && Array.isArray(item.inputs)) {
     const index = Number(meta.inputIndex);
     if (!Number.isNaN(index) && index >= 0 && index < item.inputs.length) {
@@ -357,14 +368,14 @@ function attachWireHandlers(path) {
 }
 
 function startWireDrag(event, portOut) {
-  if (!project || project.job || event.button !== 0) return;
+  if (!project || event.button !== 0) return;
   event.stopPropagation();
   const fromNode = portOut.closest(".node");
   if (!fromNode) return;
   const fromKey = fromNode.dataset.node;
   const fromRecipe = project.canvas.recipes?.find(r => r.id === fromKey);
   const fromDef = fromRecipe && recipeDefinitions.find(d => d.id === fromRecipe.type);
-  const isTextSource = fromDef?.operation === "llm_partner";
+  const isTextSource = fromDef?.operation === "llm_partner" || fromDef?.operation === "prompt_node";
 
   const x1 = fromNode.offsetLeft + fromNode.offsetWidth;
   const y1 = fromNode.offsetTop + 18;
@@ -376,23 +387,29 @@ function startWireDrag(event, portOut) {
   const validTargets = new Set();
   for (const node of document.querySelectorAll(".node")) {
     if (node.hidden || node === fromNode) continue;
-    const portIn = node.querySelector(".port.in");
-    if (!portIn) continue;
+    const portIn = node.querySelector(".port.in:not(.port-ref)");
+    const portRef = node.querySelector(".port.in.port-ref");
     const key = node.dataset.node;
     const targetRecipe = project.canvas.recipes?.find(r => r.id === key);
     if (targetRecipe) {
       const def = recipeDefinitions.find(d => d.id === targetRecipe.type);
       if (!def) continue;
       if (isTextSource) {
-        if (def.operation !== "llm_partner" && (def.prompt !== undefined || def.text_only)) {
+        if (portIn && !["llm_partner", "prompt_node", "sticky_note", "section_frame"].includes(def.operation) && (def.prompt !== undefined || def.text_only)) {
           portIn.classList.add("wire-target");
           validTargets.add(node);
         }
-      } else if (!def.text_only) {
-        portIn.classList.add("wire-target");
-        validTargets.add(node);
+      } else {
+        if (portIn && !def.text_only && def.operation !== "image_node") {
+          portIn.classList.add("wire-target");
+          validTargets.add(node);
+        }
+        if (portRef && def.reference) {
+          portRef.classList.add("wire-target");
+          validTargets.add(node);
+        }
       }
-    } else if (isTextSource && ["a", "b", "edit"].includes(key)) {
+    } else if (isTextSource && portIn && ["a", "b", "edit"].includes(key)) {
       portIn.classList.add("wire-target");
       validTargets.add(node);
     }
@@ -507,7 +524,9 @@ function finishWireDrag(event) {
       recordCanvasUndo();
       if (drag.isTextSource) {
         targetRecipe.prompt_source = resolved.ref;
-        if (resolved.stage) {
+        if (drag.fromRecipe?.type === "prompt-node") {
+          targetRecipe.prompt = drag.fromRecipe.prompt || "";
+        } else if (resolved.stage) {
           const text = fetchStageText(resolved.stage, (loaded) => {
             targetRecipe.prompt = loaded;
             render();
@@ -515,15 +534,32 @@ function finishWireDrag(event) {
           });
           if (typeof text === "string") targetRecipe.prompt = text;
         }
-      } else if (targetDef?.operation === "compare") {
-        const list = Array.isArray(targetRecipe.inputs) ? [...targetRecipe.inputs] : ["source", "source"];
-        const emptyIdx = list.findIndex(v => !v);
-        if (emptyIdx >= 0) list[emptyIdx] = resolved.ref;
-        else if (list.length < 4 && !list.includes(resolved.ref)) list.push(resolved.ref);
-        else list[1] = resolved.ref;
-        targetRecipe.inputs = list;
       } else {
-        targetRecipe.input = resolved.ref;
+        const refPort = hitNode.querySelector(".port.in.port-ref");
+        const directRefHit = !!hit?.closest?.(".port.in.port-ref");
+        let nearRefPort = false;
+        if (!directRefHit && refPort) {
+          const pr = refPort.getBoundingClientRect();
+          nearRefPort = Math.hypot(event.clientX - (pr.left + pr.width / 2), event.clientY - (pr.top + pr.height / 2)) < 26;
+        }
+        if ((directRefHit || nearRefPort) && targetDef?.reference) {
+          targetRecipe.reference_source = resolved.ref;
+          if (typeof showStatus === "function") showStatus("Wired as Style Reference.");
+        } else if (targetDef?.operation === "compare") {
+          const list = Array.isArray(targetRecipe.inputs) ? [...targetRecipe.inputs] : ["source", "source"];
+          const emptyIdx = list.findIndex(v => !v);
+          if (emptyIdx >= 0) list[emptyIdx] = resolved.ref;
+          else if (list.length < 4 && !list.includes(resolved.ref)) list.push(resolved.ref);
+          else list[1] = resolved.ref;
+          targetRecipe.inputs = list;
+        } else if (targetDef?.operation === "wipe_compare") {
+          const list = Array.isArray(targetRecipe.inputs) ? [...targetRecipe.inputs] : ["", ""];
+          if (!list[0]) list[0] = resolved.ref;
+          else list[1] = resolved.ref;
+          targetRecipe.inputs = list.slice(0, 2);
+        } else {
+          targetRecipe.input = resolved.ref;
+        }
       }
       render();
       saveCanvas().catch(fail);
@@ -597,11 +633,12 @@ function nodeKeyForStageRef(ref) {
 }
 
 async function tidyCanvas() {
-  if (!project || project.job) return;
+  if (!project) return;
   recordCanvasUndo();
   const freeform = isFreeform();
-  const visibleSpine = freeform ? ["source"] : ["source", "a", "b", "selected", "edit", "export"];
-  const recipes = project.canvas.recipes || [];
+  const srcHidden = $("source-card")?.hidden;
+  const visibleSpine = freeform ? (srcHidden ? [] : ["source"]) : ["source", "a", "b", "selected", "edit", "export"];
+  const recipes = (project.canvas.recipes || []).filter((r) => !["sticky-note", "section-frame"].includes(r.type));
   const allKeys = [...visibleSpine, ...recipes.map(r => r.id)];
   const visibleSet = new Set(allKeys);
   const edges = new Map(allKeys.map(k => [k, new Set()]));
@@ -616,6 +653,7 @@ async function tidyCanvas() {
     const refs = [
       ...(!def?.text_only ? recipeInputs(item, def) : []),
       ...(item.prompt_source ? [item.prompt_source] : []),
+      ...(item.reference_source ? [item.reference_source] : []),
     ];
     for (const ref of refs) {
       const fromKey = nodeKeyForStageRef(ref);
@@ -701,6 +739,7 @@ const isMacPlatform = /mac|iphone|ipad|ipod/i.test(navigator.platform || navigat
 const cmdShortcutText = isMacPlatform ? "⌘K" : "Ctrl K";
 if ($("cmd-k-kbd")) $("cmd-k-kbd").textContent = cmdShortcutText;
 if ($("hint-k-kbd")) $("hint-k-kbd").textContent = cmdShortcutText;
+if ($("hint-paste-kbd")) $("hint-paste-kbd").textContent = isMacPlatform ? "⌘V" : "Ctrl+V";
 
 let cmdMatches = [];
 let cmdActiveIdx = 0;
@@ -772,10 +811,31 @@ function collectCommandItems(query) {
     },
     {
       group: "Actions",
-      label: "Open Projects Hub",
+      label: "Open Saved Boards",
       meta: "Library",
       dot: "dot-source",
       run: () => $("projects-open")?.click(),
+    },
+    {
+      group: "Actions",
+      label: "Save Board Snapshot",
+      meta: "Boards",
+      dot: "dot-free",
+      run: () => $("header-save-project")?.click(),
+    },
+    {
+      group: "Actions",
+      label: "Clear Live Board",
+      meta: "Boards",
+      dot: "dot-edit",
+      run: () => $("clear-board-btn")?.click(),
+    },
+    {
+      group: "Actions",
+      label: "Open Sketch Pad",
+      meta: "Draw",
+      dot: "dot-source",
+      run: () => $("sketch-open")?.click(),
     },
     {
       group: "Actions",
@@ -783,13 +843,6 @@ function collectCommandItems(query) {
       meta: "Keys",
       dot: "dot-free",
       run: () => $("settings-open")?.click(),
-    },
-    {
-      group: "Actions",
-      label: "Return to Welcome Sketch Pad",
-      meta: "Start",
-      dot: "dot-source",
-      run: () => $("scratch-open")?.click(),
     }
   );
   if (project) {
@@ -915,7 +968,7 @@ if ($("command-palette")) {
 }
 
 viewport.addEventListener("contextmenu", (event) => {
-  if (!project || project.job || $("viewport").hidden) return;
+  if (!project || $("viewport").hidden) return;
   if (event.target.closest(".inspector,.canvas-pill,.quick-spawn-menu,.card-context-menu,input,textarea,select")) return;
   event.preventDefault();
   const hitNode = event.target.closest(".node");
