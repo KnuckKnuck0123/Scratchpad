@@ -1100,7 +1100,11 @@ class Workspace:
             render_inputs = dict(
                 endpoint=contract["endpoint"],
                 image_1=image_input,
-                prompt=data.get("prompt", "").strip() if operation == "video" else "",
+                prompt=(
+                    data.get("prompt", "").strip()
+                    if (operation == "video" or (operation == "gsplat" and contract["endpoint"] == "fal-ai/sam-3/3d-objects"))
+                    else ""
+                ),
                 seed=421 if contract["endpoint"] == "fal-ai/trellis-2" else -1,
                 aspect_ratio="auto",
                 extra_arguments=json.dumps(contract["arguments"]),
@@ -1468,7 +1472,8 @@ class Workspace:
             role = "image-segmentation" if operation == "segment" else "image-upscale" if operation == "upscale" else None
             category = {"video": "image-to-video", "ref_video": "image-to-video",
                         "text_video": "text-to-video", "video_edit": "video-to-video",
-                        "video_audio": "video-to-audio", "mesh": "image-to-3d", "pbr_text": "text-to-image",
+                        "video_audio": "video-to-audio", "mesh": "image-to-3d", "gsplat": "image-to-3d",
+                        "pbr_text": "text-to-image",
                         **dict.fromkeys(TEXT_IMAGE_COUNTS, "text-to-image")}.get(operation, "image-to-image")
             allowed = catalog["roles"][role] if role else catalog["categories"][category]
             if endpoint not in allowed and endpoint not in studio_models.MODELS.get(operation, {}):

@@ -147,6 +147,12 @@ REF_VIDEO_MODELS = {
 VIDEO_AUDIO_MODELS = {
     "fal-ai/kling-video/video-to-audio": "Kling Video-to-Audio",
 }
+GSPLAT_MODELS = {
+    "speridlabs/idol": "Sperid Labs Idol (3DGS)",
+    "fal-ai/sam-3/3d-objects": "SAM 3D Objects (3DGS)",
+    "speridlabs/idol/max": "Idol Max (3DGS)",
+    "speridlabs/idol/max/turbo": "Idol Max Turbo (3DGS)",
+}
 
 LLM_MODELS = {
     "gemini-2.5-flash": "Gemini 2.5 Flash (Fast)",
@@ -183,6 +189,7 @@ OPERATION_CATEGORY = {
     "video": "image-to-video",
     "video_edit": "video-to-video",
     "mesh": "image-to-3d",
+    "gsplat": "image-to-3d",
 }
 
 MODELS = {
@@ -222,6 +229,7 @@ MODELS = {
         VEO_31_FAST_FIRST_LAST: "Veo 3.1 Fast First→Last",
     },
     "video_edit": VIDEO_EDIT,
+    "gsplat": GSPLAT_MODELS,
     "mesh": {
         "fal-ai/trellis-2": "Trellis 2",
         MESHY_75: "Meshy 7.5",

@@ -363,13 +363,19 @@ async def post_api(request):
 async def media(request):
     try:
         name = request.query["file"]
-        if Path(name).name != name or Path(name).suffix not in (".png", ".mp4", ".glb", ".txt"):
+        if Path(name).name != name or Path(name).suffix not in (".png", ".mp4", ".glb", ".ply", ".txt"):
             raise ValueError("Invalid asset.")
         response = web.FileResponse(workspace.path(request.query["id"]) / name, headers={"X-Content-Type-Options": "nosniff"})
-        response.content_type = {".png": "image/png", ".mp4": "video/mp4", ".glb": "model/gltf-binary", ".txt": "text/plain"}[Path(name).suffix]
+        response.content_type = {
+            ".png": "image/png",
+            ".mp4": "video/mp4",
+            ".glb": "model/gltf-binary",
+            ".ply": "application/octet-stream",
+            ".txt": "text/plain",
+        }[Path(name).suffix]
         if name.endswith(".txt"):
             response.charset = "utf-8"
-        if name.endswith(".glb"):
+        if Path(name).suffix in (".glb", ".ply"):
             response.headers["Content-Disposition"] = f'attachment; filename="{name}"'
         return response
     except Exception as error:
@@ -380,7 +386,8 @@ async def media(request):
 async def asset(request):
     name = request.match_info["asset"] or "index.html"
     if name not in ("index.html", "icons.js", "app.js", "recipes.js", "style.css", "review.js",
-                    "scratchpad.js", "sharing.js", "wiring.js", "templates.js", "mesh-viewer.bundle.js"):
+                    "scratchpad.js", "sharing.js", "wiring.js", "templates.js",
+                    "mesh-viewer.bundle.js", "splat-viewer.js"):
         raise web.HTTPNotFound()
     return web.FileResponse(WEB / name, headers={"Cache-Control": "no-store"})
 

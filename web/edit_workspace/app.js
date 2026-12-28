@@ -36,6 +36,7 @@ const DEFAULT_OPERATION_CATEGORIES = {
   ref_video: "image-to-video",
   video_audio: "video-to-audio",
   mesh: "image-to-3d",
+  gsplat: "image-to-3d",
   multi_ref: "image-to-image",
   outpaint: "image-to-image",
   camera_angle: "image-to-image",

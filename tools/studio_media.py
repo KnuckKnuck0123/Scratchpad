@@ -26,6 +26,8 @@ MEDIA_RECIPES = {
                   "extension": ".mp4", "media_type": "video", "arguments": {}},
     "video_audio": {"endpoint": "fal-ai/kling-video/video-to-audio", "node": "ScratchpadFalRender",
                     "extension": ".mp4", "media_type": "video", "arguments": {}},
+    "gsplat": {"endpoint": "speridlabs/idol", "node": "ScratchpadFalRender", "extension": ".ply", "media_type": "gsplat",
+               "arguments": {}},
     "mesh": {"endpoint": "fal-ai/trellis-2", "node": "ScratchpadFalRender", "extension": ".glb", "media_type": "mesh",
              "arguments": {"resolution": 512, "texture_size": 1024, "decimation_target": 50000}},
 }
@@ -65,6 +67,11 @@ def media_contract(data, catalog=None):
     elif operation == "video_audio":
         allowed_v2a = (catalog or {}).get("categories", {}).get("video-to-audio", ())
         if endpoint not in MODELS.get("video_audio", {}) and endpoint not in allowed_v2a:
+            raise ValueError("Use this recipe's curated endpoint.")
+        contract = {**contract, "endpoint": endpoint, "arguments": {}}
+    elif operation == "gsplat":
+        allowed_3d = (catalog or {}).get("categories", {}).get("image-to-3d", ())
+        if endpoint not in MODELS.get("gsplat", {}) and endpoint not in allowed_3d:
             raise ValueError("Use this recipe's curated endpoint.")
         contract = {**contract, "endpoint": endpoint, "arguments": {}}
     elif operation == "mesh" and endpoint == contract["endpoint"]:
@@ -133,6 +140,24 @@ def inspect(path, extension):
     size = path.stat().st_size
     with path.open("rb") as file:
         header = file.read(32)
+    if extension == ".ply":
+        with path.open("rb") as file:
+            raw_head = file.read(4096)
+        if not raw_head.startswith((b"ply\n", b"ply\r\n")) or b"end_header" not in raw_head:
+            raise ValueError("The returned asset is not a valid PLY Gaussian splat container.")
+        header_text = raw_head.split(b"end_header", 1)[0].decode("ascii", errors="replace")
+        fmt = "unknown"
+        splat_count = 0
+        for line in header_text.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[0] == "format":
+                fmt = parts[1]
+            elif len(parts) >= 3 and parts[0] == "element" and parts[1] == "vertex":
+                try:
+                    splat_count = int(parts[2])
+                except ValueError:
+                    splat_count = 0
+        return {"container": "ply", "format": fmt, "splat_count": splat_count, "geometry_review": "unverified"}
     if extension == ".glb":
         if len(header) < 20 or struct.unpack("<4sII", header[:12]) != (b"glTF", 2, size):
             raise ValueError("The returned asset is not a valid GLB 2 container.")
@@ -186,7 +211,10 @@ def probe_av(path):
 def delivered_asset(path, contract):
     with path.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()
-    return {"media_type": contract["media_type"], "mime_type": "video/mp4" if path.suffix == ".mp4" else "model/gltf-binary",
+    mime = {".mp4": "video/mp4", ".glb": "model/gltf-binary", ".ply": "application/octet-stream"}.get(
+        path.suffix, "application/octet-stream"
+    )
+    return {"media_type": contract["media_type"], "mime_type": mime,
             "bytes": path.stat().st_size, "sha256": digest, "observed": inspect(path, path.suffix)}
 
 

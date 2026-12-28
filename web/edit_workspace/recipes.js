@@ -94,6 +94,34 @@ function disposeInlineMesh(recipeId) {
   inlineMeshViewers.delete(recipeId);
 }
 
+window.spawnSnapshotImageCard = async function spawnSnapshotImageCard(dataUrl, sourceStage, nearCardEl = null) {
+  if (!project || typeof dataUrl !== "string" || !dataUrl.includes(",")) return null;
+  const imageDef = (typeof recipeDefinitions !== "undefined")
+    ? recipeDefinitions.find((r) => r.id === "image-node" || r.operation === "image_node")
+    : null;
+  if (!imageDef) return null;
+  const b64 = dataUrl.split(",", 2)[1];
+  const saved = await api("add-image", { id: project.id, image: b64, name: "splat-view.png" });
+  project = saved.project;
+  const addedStage = saved.stage;
+  let customPos = null;
+  if (nearCardEl) {
+    customPos = { x: nearCardEl.offsetLeft + nearCardEl.offsetWidth + 72, y: nearCardEl.offsetTop };
+  } else if (sourceStage?.recipe_id) {
+    const srcEl = document.getElementById(sourceStage.recipe_id);
+    if (srcEl) customPos = { x: srcEl.offsetLeft + srcEl.offsetWidth + 72, y: srcEl.offsetTop };
+  }
+  const created = await addRecipe(imageDef, addedStage, customPos);
+  if (created) {
+    created.title = "Splat View";
+    render();
+    await saveCanvas();
+    if (typeof selectCard === "function") selectCard(created.id);
+  }
+  if (typeof showStatus === "function") showStatus("Captured 3D Splat view as Image card.");
+  return created;
+};
+
 async function mountInlineMesh(recipeId, stage, container, onStatus) {
   if (!stage?.file || !container) return;
   const existing = inlineMeshViewers.get(recipeId);
@@ -108,25 +136,40 @@ async function mountInlineMesh(recipeId, stage, container, onStatus) {
   }
   container.hidden = false;
   container.replaceChildren();
-  const loading = element("span", "Loading 3D…", "inline-mesh-trigger");
+  const isSplat = stage.media_type === "gsplat" || String(stage.file || "").toLowerCase().endsWith(".ply");
+  const loading = element("span", isSplat ? "Loading 3DGS…" : "Loading 3D…", "inline-mesh-trigger");
   container.append(loading);
   try {
-    const { loadMeshViewer } = await import("./mesh-viewer.bundle.js");
-    const viewer = await loadMeshViewer(container, media(stage.file));
+    const viewer = isSplat
+      ? await (await import("./splat-viewer.js")).loadSplatViewer(container, media(stage.file))
+      : await (await import("./mesh-viewer.bundle.js")).loadMeshViewer(container, media(stage.file));
     loading.remove();
     const ctrls = element("div", undefined, "inline-mesh-controls");
     const resetBtn = element("button", "Reset", "video-ctrl-btn");
     resetBtn.type = "button";
     resetBtn.onclick = (e) => { e.stopPropagation(); viewer?.reset?.(); };
+    ctrls.append(resetBtn);
+    if (isSplat && typeof viewer?.snapshot === "function") {
+      const snapBtn = element("button", "Snap", "video-ctrl-btn");
+      snapBtn.type = "button";
+      snapBtn.title = "Snapshot this camera angle onto the board as an Image card";
+      snapBtn.onclick = guarded(async (e) => {
+        e.stopPropagation();
+        const dataUrl = viewer.snapshot();
+        const cardEl = document.getElementById(recipeId);
+        await window.spawnSnapshotImageCard(dataUrl, stage, cardEl);
+      });
+      ctrls.append(snapBtn);
+    }
     const fullBtn = element("button", "Full", "video-ctrl-btn");
     fullBtn.type = "button";
     fullBtn.onclick = guarded((e) => { e.stopPropagation(); return openMesh(stage); });
-    ctrls.append(resetBtn, fullBtn);
+    ctrls.append(fullBtn);
     container.append(ctrls);
     inlineMeshViewers.set(recipeId, { viewer, file: stage.file, container });
     if (onStatus) onStatus(true);
   } catch (err) {
-    loading.textContent = "3D preview unavailable";
+    loading.textContent = isSplat ? "3DGS preview unavailable" : "3D preview unavailable";
     if (onStatus) onStatus(false);
   }
 }
@@ -1489,6 +1532,7 @@ function makeRecipeCard(item, definition) {
       else if (op === "camera_angle") text = "Render Angle";
       else if (op === "outpaint") text = "Expand";
       else if (op === "relight") text = "Relight";
+      else if (op === "gsplat") text = "Generate 3DGS";
     }
     setButtonContent(runButton, isCropNode ? "crop" : "sparkles", text, 13);
   }
@@ -1519,12 +1563,12 @@ function makeRecipeCard(item, definition) {
   }
 
   const inspectMesh = element("button");
-  setButtonContent(inspectMesh, "box", "3D", 13);
+  setButtonContent(inspectMesh, "box", op === "gsplat" ? "3DGS" : "3D", 13);
   inspectMesh.hidden = true;
-  inspectMesh.title = "Open interactive 3D viewer";
+  inspectMesh.title = op === "gsplat" ? "Open interactive 3D Gaussian Splat viewer" : "Open interactive 3D viewer";
   inspectMesh.onclick = guarded(async () => {
     const saved = window.selectedStageForRecipe(item.id);
-    if (saved?.media_type === "mesh") await openMesh(saved);
+    if (saved && ["mesh", "gsplat"].includes(saved.media_type)) await openMesh(saved);
   });
   actions.append(inspectMesh);
 
@@ -1861,19 +1905,19 @@ function makeRecipeCard(item, definition) {
   }
 
   let inlineMeshStage, inlineMeshBtn;
-  if (definition.media_type === "mesh") {
+  if (["mesh", "gsplat"].includes(definition.media_type)) {
     inlineMeshStage = element("div", undefined, "inline-mesh-stage");
     inlineMeshStage.hidden = true;
     inlineMeshStage.onpointerdown = (e) => e.stopPropagation();
     inlineMeshStage.addEventListener("wheel", (e) => e.stopPropagation(), { passive: false });
-    inlineMeshBtn = element("button", "Orbit 3D", "inline-mesh-trigger");
+    inlineMeshBtn = element("button", definition.media_type === "gsplat" ? "Orbit 3DGS" : "Orbit 3D", "inline-mesh-trigger");
     inlineMeshBtn.type = "button";
     inlineMeshBtn.hidden = true;
     inlineMeshBtn.onpointerdown = (e) => e.stopPropagation();
     inlineMeshBtn.onclick = guarded(async (e) => {
       e.stopPropagation();
       const st = window.selectedStageForRecipe(item.id);
-      if (st?.media_type === "mesh") {
+      if (st && ["mesh", "gsplat"].includes(st.media_type)) {
         inlineMeshBtn.hidden = true;
         image.hidden = true;
         await mountInlineMesh(item.id, st, inlineMeshStage);
@@ -2260,7 +2304,7 @@ function renderRecipeCards() {
         parts.versionBar.hidden = true;
       }
     }
-    parts.inspectMesh.hidden = stage?.media_type !== "mesh";
+    parts.inspectMesh.hidden = !["mesh", "gsplat"].includes(stage?.media_type);
     if (parts.quickSyncBtn) {
       const hasPrompt = definition.prompt !== undefined || definition.text_only;
       const siblingCount = hasPrompt ? items.filter(r => r.id !== item.id && r.type === item.type).length : 0;
@@ -2295,7 +2339,7 @@ function renderRecipeCards() {
     const hasVariations = (definition.text_only && !definition.media_type && batch.length > 0) || (isPbr && batch.length > 1);
     if ((definition.text_only && !definition.media_type) || isPbr) renderVariations(parts.variants, hasVariations ? batch : []);
     if (parts.quickMarkupBtn) {
-      const canMarkup = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only && !parts.cropStage && !parts.wipeStage && !parts.sketch && !hasVariations && op !== "mesh");
+      const canMarkup = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only && !parts.cropStage && !parts.wipeStage && !parts.sketch && !hasVariations && !["mesh", "gsplat"].includes(op));
       parts.quickMarkupBtn.hidden = !canMarkup;
       if (!canMarkup && parts.toggleMarkupMode) parts.toggleMarkupMode(false);
       else if (canMarkup && parts.card.classList.contains("is-markup-active") && parts.syncMarkupOverlayGeometry) {
@@ -2328,9 +2372,9 @@ function renderRecipeCards() {
     parts.beforeStage = beforeStage;
 
     const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && (!!stage || (!!definition.media_type && !definition.video_input && !definition.text_only)) && stage?.media_type !== "video";
-    parts.image.hidden = !showImage || (op === "mesh" && inlineMeshViewers.has(item.id));
+    parts.image.hidden = !showImage || (["mesh", "gsplat"].includes(op) && inlineMeshViewers.has(item.id));
     if (parts.dropZone) parts.dropZone.hidden = !!(op === "image_node" && stage);
-    if (parts.inlineMeshBtn) parts.inlineMeshBtn.hidden = !(op === "mesh" && stage?.media_type === "mesh" && !inlineMeshViewers.has(item.id));
+    if (parts.inlineMeshBtn) parts.inlineMeshBtn.hidden = !(["mesh", "gsplat"].includes(op) && ["mesh", "gsplat"].includes(stage?.media_type) && !inlineMeshViewers.has(item.id));
     if (parts.cropStage) {
       const srcRef = resolveInputStageRef(selected[0]);
       const srcStage = srcRef && srcRef !== "source" ? project.stages.find((s) => s.id === srcRef) : null;
@@ -2372,9 +2416,12 @@ function renderRecipeCards() {
     }
     if (showImage) {
       if (stage) {
+        const posterRef = resolveInputStageRef(selected[0]);
+        const posterStage = posterRef && posterRef !== "source" ? project.stages.find((saved) => saved.id === posterRef) : null;
+        const posterFile = stage.preview_file || posterStage?.file || "source.png";
         parts.image.width = stage.width || project.width;
         parts.image.height = stage.height || project.height;
-        parts.image.src = media(["video", "mesh"].includes(stage.media_type) ? stage.preview_file || "source.png" : stage.file);
+        parts.image.src = media(["video", "mesh", "gsplat"].includes(stage.media_type) ? posterFile : stage.file);
       } else if (definition.media_type) {
         const resolved = resolveInputStageRef(selected[0]);
         const input = resolved === "selected" ? project.active_base || "source" : resolved;
@@ -2407,11 +2454,14 @@ function renderRecipeCards() {
         const shortModel = ep && typeof modelDisplayName === "function"
           ? modelDisplayName(definition.operation, ep)
           : (definition.title || "");
+        const splatCount = stage.observed?.splat_count;
         const tag = stage.media_type === "video"
           ? "VIDEO"
           : stage.media_type === "mesh"
             ? "3D GLB"
-            : (stage.width && stage.height ? stage.width + "×" + stage.height : "");
+            : stage.media_type === "gsplat"
+              ? (splatCount ? `${Math.round(splatCount / 1000)}K SPLATS · PLY` : "3DGS PLY")
+              : (stage.width && stage.height ? stage.width + "×" + stage.height : "");
         parts.mediaCaptionBar.replaceChildren(
           element("span", shortModel, "media-caption-model"),
           element("span", tag, "media-caption-tag")

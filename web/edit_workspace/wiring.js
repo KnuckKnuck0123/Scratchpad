@@ -210,6 +210,7 @@ window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, 
         { label: "Ref to Video", id: "ref-video", op: "ref_video", dot: "dot-media" },
         { label: "Text to Video", id: "text-video", op: "text_video", dot: "dot-media" },
         { label: "Image to 3D", op: "mesh", dot: "dot-media" },
+        { label: "Image to 3D Splat", id: "gsplat", op: "gsplat", dot: "dot-media" },
         { label: "Crop / Detail", id: "crop-node", op: "local_crop", dot: "dot-free" },
         { label: "Wipe Compare", id: "wipe-compare", op: "wipe_compare", dot: "dot-free" },
       ];

@@ -18,7 +18,7 @@ STUDIO_FILES = (
     "web/edit_workspace/index.html", "web/edit_workspace/icons.js", "web/edit_workspace/app.js", "web/edit_workspace/recipes.js", "web/edit_workspace/style.css",
     "web/comfy_extension/edit_studio.js", "web/edit_workspace/review.js", "web/edit_workspace/scratchpad.js",
     "web/edit_workspace/sharing.js", "web/edit_workspace/wiring.js", "web/edit_workspace/templates.js",
-    "web/edit_workspace/mesh-viewer.bundle.js", "web/edit_workspace/three.LICENSE",
+    "web/edit_workspace/mesh-viewer.bundle.js", "web/edit_workspace/splat-viewer.js", "web/edit_workspace/three.LICENSE",
 )
 
 

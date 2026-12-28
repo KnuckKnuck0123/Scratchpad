@@ -407,25 +407,51 @@ async function openMesh(stage) {
   const request = ++meshViewRequest;
   const dialog = $("mesh-dialog");
   const download = $("mesh-download");
+  const snapBtn = $("mesh-snapshot");
+  const isSplat = stage.media_type === "gsplat" || String(stage.file || "").toLowerCase().endsWith(".ply");
   download.href = media(stage.file);
+  download.download = stage.file || (isSplat ? "splat.ply" : "model.glb");
+  download.textContent = isSplat ? "Download PLY" : "Download GLB";
+  $("mesh-title").textContent = isSplat ? "3D Gaussian Splat Viewer" : "3D Model Viewer";
   $("mesh-reset").disabled = true;
-  $("mesh-status").textContent = "Loading saved model…";
+  if (snapBtn) snapBtn.hidden = true;
+  $("mesh-status").textContent = isSplat ? "Loading 3D Gaussian Splat…" : "Loading saved model…";
   dialog.showModal();
   try {
-    const {loadMeshViewer} = await import("./mesh-viewer.bundle.js");
+    const loader = isSplat
+      ? (await import("./splat-viewer.js")).loadSplatViewer
+      : (await import("./mesh-viewer.bundle.js")).loadMeshViewer;
     if (request !== meshViewRequest) return;
-    const viewer = await loadMeshViewer($("mesh-viewport"), download.href);
+    const viewer = await loader($("mesh-viewport"), download.href);
     if (request !== meshViewRequest) { viewer.dispose(); return; }
     meshViewer = viewer;
-    $("mesh-status").textContent = "Drag to orbit. Scroll to zoom. With the viewport focused, use arrow keys and + or −.";
+    const countNote = isSplat && viewer.splatCount
+      ? ` (${viewer.splatCount.toLocaleString()} splats)`
+      : "";
+    $("mesh-status").textContent = isSplat
+      ? `Drag to orbit, Shift+drag to pan, scroll to zoom.${countNote}`
+      : "Drag to orbit. Scroll to zoom. With the viewport focused, use arrow keys and + or −.";
     $("mesh-reset").disabled = false;
+    if (snapBtn && isSplat && typeof viewer.snapshot === "function") {
+      snapBtn.hidden = false;
+      snapBtn.onclick = guarded(async () => {
+        const dataUrl = viewer.snapshot();
+        dialog.close();
+        if (typeof window.spawnSnapshotImageCard === "function") {
+          await window.spawnSnapshotImageCard(dataUrl, stage);
+        }
+      });
+    }
   } catch (error) {
-    if (request === meshViewRequest) $("mesh-status").textContent = "Could not preview this GLB. " + error.message;
+    if (request === meshViewRequest) {
+      $("mesh-status").textContent = (isSplat ? "Could not preview this PLY splat. " : "Could not preview this GLB. ") + error.message;
+    }
   }
 }
 
 $("mesh-dialog").addEventListener("close", () => {
   meshViewRequest++;
+  if ($("mesh-snapshot")) $("mesh-snapshot").hidden = true;
   meshViewer?.dispose();
   meshViewer = null;
 });

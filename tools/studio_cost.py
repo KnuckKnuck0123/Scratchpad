@@ -79,6 +79,8 @@ def estimate(graph, input_dir):
         basis = "Multi-angle camera synthesis metered per request on Fal."
     elif "relight" in endpoint:
         basis = "Relighting metered per request on Fal."
+    elif endpoint.startswith("speridlabs/idol") or endpoint == "fal-ai/sam-3/3d-objects":
+        basis = "3D Gaussian Splat (.ply) generation metered per request on Fal."
     elif endpoint == "fal-ai/trellis-2":
         resolution = settings.get("resolution")
         amount = {512: 0.25, 1024: 0.30, 1536: 0.35}.get(resolution)

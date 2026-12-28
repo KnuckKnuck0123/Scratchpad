@@ -12,7 +12,9 @@ import json
 import os
 from pathlib import Path
 import ssl
+import time
 from typing import Callable
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -26,6 +28,7 @@ SUPPORTED_CATEGORIES = (
     "text-to-video",
     "image-to-video",
     "video-to-video",
+    "video-to-audio",
     "audio-to-video",
     "text-to-3d",
     "image-to-3d",
@@ -95,9 +98,24 @@ def fetch_page(cursor: str | None) -> dict:
     params = {"limit": 100, "status": "active"}
     if cursor:
         params["cursor"] = cursor
-    request = Request(f"{API_URL}?{urlencode(params)}", headers={"Accept": "application/json"})
-    with urlopen(request, timeout=45, context=_ssl_context()) as response:
-        return json.load(response)
+    url = f"{API_URL}?{urlencode(params)}"
+    for attempt in range(3):
+        request = Request(url, headers={"Accept": "application/json"})
+        try:
+            with urlopen(request, timeout=45, context=_ssl_context()) as response:
+                return json.load(response)
+        except HTTPError as err:
+            if err.code != 429 and not (500 <= err.code < 600):
+                raise
+            if attempt >= 2:
+                raise
+            retry_after = err.headers.get("Retry-After") if err.headers else None
+            try:
+                delay = max(0.5, float(retry_after)) if retry_after else 1.5 * (attempt + 1)
+            except ValueError:
+                delay = 1.5 * (attempt + 1)
+            time.sleep(delay)
+    raise CatalogError("Fal catalog request exhausted retries.")
 
 
 def _is_upscaler(endpoint_id: str, metadata: dict) -> bool:

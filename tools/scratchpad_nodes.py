@@ -37,7 +37,7 @@ IMAGE_OPERATIONS = (
     "camera_angle",
     "relight",
 )
-INFERENCE_OPERATIONS = (*IMAGE_OPERATIONS, "video", "video_edit", "text_video", "ref_video", "video_audio", "mesh")
+INFERENCE_OPERATIONS = (*IMAGE_OPERATIONS, "video", "video_edit", "text_video", "ref_video", "video_audio", "mesh", "gsplat")
 MULTI_IMAGE = {
     "fal-ai/flux-2-pro/edit",
     "google/nano-banana-3/edit",
@@ -322,9 +322,22 @@ def node_classes(credentials, providers=None):
                 arguments.pop("prompt", None)
             elif endpoint == "fal-ai/image-apps-v2/relighting" and "lighting_style" in arguments:
                 arguments.pop("prompt", None)
+            elif endpoint.startswith("speridlabs/idol"):
+                arguments.pop("prompt", None)
             result = provider_result(client, endpoint, arguments)
-            asset = result.get("video") or result.get("model_glb") or (result.get("model_urls") or {}).get("glb")
-            if asset or any(endpoint in MODELS.get(op, {}) for op in ("video", "video_edit", "text_video", "ref_video", "video_audio", "mesh")):
+            if endpoint in MODELS.get("gsplat", {}):
+                raw_splat = (
+                    result.get("gaussian_splat")
+                    or result.get("model_mesh")
+                    or result.get("splat")
+                    or result.get("ply")
+                )
+                if isinstance(raw_splat, list) and raw_splat:
+                    raw_splat = raw_splat[0]
+                asset = raw_splat or result.get("model_glb")
+            else:
+                asset = result.get("video") or result.get("model_glb") or (result.get("model_urls") or {}).get("glb")
+            if asset or any(endpoint in MODELS.get(op, {}) for op in ("video", "video_edit", "text_video", "ref_video", "video_audio", "mesh", "gsplat")):
                 url = result_url({"text": [(asset or {}).get("url")]})
                 return torch.zeros((1, 1, 1, 3)), url
             results_obj = result.get("results")

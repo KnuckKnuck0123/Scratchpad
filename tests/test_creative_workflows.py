@@ -243,3 +243,134 @@ def test_text_video_ref_video_and_video_audio_contracts_and_prepare(tmp_path):
     })
     assert prep_v2a["input_file"] == vid_name
     assert prep_v2a["graph"]["4"]["inputs"]["video_file"].endswith("/" + vid_name)
+
+
+
+def _make_synthetic_ply(path, splat_count=3):
+    import struct
+
+    header = (
+        "ply\n"
+        "format binary_little_endian 1.0\n"
+        f"element vertex {splat_count}\n"
+        "property float x\n"
+        "property float y\n"
+        "property float z\n"
+        "property float f_dc_0\n"
+        "property float f_dc_1\n"
+        "property float f_dc_2\n"
+        "property float opacity\n"
+        "property float scale_0\n"
+        "property float scale_1\n"
+        "property float scale_2\n"
+        "end_header\n"
+    ).encode("ascii")
+    rows = b"".join(
+        struct.pack("<10f", float(i), 0.1 * i, -0.2 * i, 0.5, 0.2, -0.1, 2.0, -3.0, -3.0, -3.0)
+        for i in range(splat_count)
+    )
+    path.write_bytes(header + rows)
+
+
+def test_gsplat_models_prepare_ply_inspect_and_bundle_roundtrip(tmp_path):
+    import update_fal_catalog
+
+    assert "video-to-audio" in update_fal_catalog.SUPPORTED_CATEGORIES
+
+    ws, project, _ = _workspace_with_images(tmp_path, count=1)
+    idol_ep = "speridlabs/idol"
+    sam_ep = "fal-ai/sam-3/3d-objects"
+
+    for ep in ("speridlabs/idol", "fal-ai/sam-3/3d-objects", "speridlabs/idol/max", "speridlabs/idol/max/turbo"):
+        studio_models.validate_model("gsplat", ep)
+
+    ws.api = lambda route: {
+        "ScratchpadFalRender": {"input": {"required": {"endpoint": [[idol_ep, sam_ep]]}}}
+    }
+
+    prep_idol = ws.prepare(project, {
+        "operation": "gsplat",
+        "endpoint": idol_ep,
+        "prompt": "ignored for idol",
+        "input_stage": "source",
+    })
+    assert prep_idol["planned_image_uploads"] == 1
+    assert prep_idol["graph"]["4"]["inputs"]["prompt"] == ""
+
+    prep_sam = ws.prepare(project, {
+        "operation": "gsplat",
+        "endpoint": sam_ep,
+        "prompt": "wooden dining chair",
+        "input_stage": "source",
+    })
+    assert prep_sam["graph"]["4"]["inputs"]["prompt"] == "wooden dining chair"
+
+    ply_path = ws.path(project["id"]) / "splat1.ply"
+    _make_synthetic_ply(ply_path, splat_count=3)
+    observed = studio_media.inspect(ply_path, ".ply")
+    assert observed["container"] == "ply"
+    assert observed["format"] == "binary_little_endian"
+    assert observed["splat_count"] == 3
+
+    bad_ply = tmp_path / "corrupt.ply"
+    bad_ply.write_bytes(b"not a ply file")
+    with pytest.raises(ValueError, match="valid PLY Gaussian splat"):
+        studio_media.inspect(bad_ply, ".ply")
+
+    project["stages"].append({
+        "id": "gsplat1",
+        "operation": "gsplat",
+        "file": "splat1.ply",
+        "media_type": "gsplat",
+        "observed": observed,
+    })
+    archive = tmp_path / "gsplat-bundle.zip"
+    export_bundle(ws.path(project["id"]), project, archive)
+    imported = import_bundle(ws.projects, archive)
+    restored = next(s for s in imported["stages"] if s["id"] == "gsplat1")
+    assert restored["media_type"] == "gsplat"
+    assert restored["file"] == "splat1.ply"
+    assert restored["observed"]["splat_count"] == 3
+
+
+def test_gsplat_node_render_extracts_ply_url_and_strips_idol_prompt(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "comfy_execution.utils", types.SimpleNamespace(get_executing_context=lambda: None))
+    monkeypatch.setitem(sys.modules, "comfy_execution", types.SimpleNamespace(utils=sys.modules["comfy_execution.utils"]))
+
+    submitted = []
+
+    class FakeClient:
+        def upload(self, data, mime, file_name=None):
+            return "https://fal.media/files/input.png"
+
+        def submit(self, endpoint, arguments):
+            submitted.append((endpoint, dict(arguments)))
+            if endpoint.startswith("speridlabs/idol"):
+                payload = {
+                    "model_mesh": {"url": "https://v3b.fal.media/files/idol.ply"},
+                    "model_glb": {"url": "https://v3b.fal.media/files/preview.glb"},
+                }
+            else:
+                payload = {
+                    "gaussian_splat": {"url": "https://v3b.fal.media/files/sam.ply"},
+                    "model_glb": {"url": "https://v3b.fal.media/files/sam.glb"},
+                }
+            return types.SimpleNamespace(get=lambda: payload)
+
+    creds = types.SimpleNamespace(client=lambda prompt_id: FakeClient())
+    nodes = scratchpad_nodes.node_classes(creds)
+    render_cls = nodes["ScratchpadFalRender"]()
+
+    import torch
+    fake_img = torch.zeros((1, 16, 16, 3))
+
+    _, url_idol = render_cls.render("speridlabs/idol", "should be stripped", "{}", image_1=fake_img)
+    assert url_idol == "https://v3b.fal.media/files/idol.ply"
+    assert "prompt" not in submitted[0][1]
+
+    _, url_sam = render_cls.render("fal-ai/sam-3/3d-objects", "chair", "{}", image_1=fake_img)
+    assert url_sam == "https://v3b.fal.media/files/sam.ply"
+    assert submitted[1][1]["prompt"] == "chair"

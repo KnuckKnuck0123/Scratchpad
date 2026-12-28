@@ -17,7 +17,7 @@ MAX_MANIFEST = 1024 ** 2
 MAX_FILES = 2048
 MANIFEST = "scratchpad.json"
 WINDOWS_DEVICES = {"aux", "con", "nul", "prn", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
-MEDIA_EXTENSIONS = {"image": ".png", "video": ".mp4", "mesh": ".glb", "text": ".txt"}
+MEDIA_EXTENSIONS = {"image": ".png", "video": ".mp4", "mesh": ".glb", "gsplat": ".ply", "text": ".txt"}
 CORE_CARDS = ("source", "a", "b", "selected", "edit", "export")
 
 
@@ -34,7 +34,7 @@ def identifier(value):
 
 
 def filename(value):
-    if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}\.(png|mp4|glb|txt)", text(value, 165))
+    if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}\.(png|mp4|glb|ply|txt)", text(value, 165))
             or value.split(".", 1)[0].lower() in WINDOWS_DEVICES):
         raise ValueError("Invalid media filename in the bundle.")
     return value
@@ -113,7 +113,8 @@ def stage_data(stage):
     if MEDIA_EXTENSIONS.get(kind) != Path(file).suffix:
         raise ValueError("A stage file does not match its media type.")
     observed = {"width": integer, "height": integer, "duration_seconds": number, "fps": number,
-                "codec": text, "container": text, "probe": text, "has_audio": lambda value: value is True}
+                "codec": text, "container": text, "format": text, "splat_count": integer,
+                "probe": text, "has_audio": lambda value: value is True}
     requested = {**dict.fromkeys(("duration", "resolution", "output_format", "codec", "aspect_ratio"), lambda v: v if type(v) in (int, str) else None),
                  **dict.fromkeys(("texture_size", "decimation_target", "target_polycount"), integer),
                  **dict.fromkeys(("generate_audio", "should_remesh", "should_texture"), lambda v: v is True)}
@@ -178,6 +179,11 @@ def check_media(path, expected_size=None):
             path.read_text(encoding="utf-8")
         except UnicodeDecodeError as error:
             raise ValueError("A text stage is not valid UTF-8.") from error
+    elif path.suffix == ".ply":
+        with path.open("rb") as item:
+            head = item.read(4096)
+        if not head.startswith((b"ply\n", b"ply\r\n")) or b"end_header" not in head:
+            raise ValueError("A Gaussian splat file has an invalid PLY header.")
     else:
         with path.open("rb") as item:
             head = item.read(12)
