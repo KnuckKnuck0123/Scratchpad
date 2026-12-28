@@ -22,7 +22,6 @@ const coreModelOperations = {
 const extraModelOperations = ["background", "segment", "upscale"];
 const DEFAULT_OPERATION_CATEGORIES = {
   text_image: "text-to-image",
-  text_image_four: "text-to-image",
   render_a: "image-to-image",
   render_b: "image-to-image",
   render: "image-to-image",
@@ -194,8 +193,8 @@ function hydrateStaticIcons() {
   const specs = [
     ["sketch-open", "pen", "Sketch", 14],
     ["projects-open", "layers", savedCount > 0 ? "Boards (" + savedCount + ")" : "Boards", 14],
-    ["header-save-project", "check", "Save Board", 14],
-    ["clear-board-btn", "trash", "Clear", 13],
+    ["header-save-project", "check", "Save", 14],
+    ["clear-board-btn", "trash", "", 13],
     ["tool-pan", "hand", "Pan", 13],
     ["tool-select", "pointer", "Select", 13],
     ["scratch-pen", "pen", "Pen", 14],
@@ -1870,7 +1869,9 @@ for (const [id, operation] of Object.entries(coreModelOperations)) {
 async function catalog() {
   const cat = await api("catalog");
   modelChoices = cat.recipe_models;
-  operationCategories = { ...DEFAULT_OPERATION_CATEGORIES, ...(cat.operation_categories || {}) };
+  operationCategories = cat.operation_categories
+    ? { ...cat.operation_categories }
+    : { ...DEFAULT_OPERATION_CATEGORIES };
   if (!catalogModels.length || cat.count !== catalogModels.length) {
     catalogModels = await api("models").catch(() => catalogModels);
   }

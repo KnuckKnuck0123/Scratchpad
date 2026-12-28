@@ -836,13 +836,18 @@ function makeRecipeCard(item, definition) {
     return btn;
   };
   const duplicateBtn = makeQuickBtn("copy", "Dup", "Duplicate card (Ctrl+D)", guarded(() => duplicateRecipe(item)));
-  const quickHeroBtn = makeQuickBtn(item.hero ? "minimize2" : "maximize2", "2×", "Toggle 1× / 2× Hero size", guarded(async () => {
+  const quickHeroBtn = element("button", item.hero ? "1×" : "2×", "quickbar-btn hero-size-btn");
+  quickHeroBtn.type = "button";
+  quickHeroBtn.title = "Toggle 1× / 2× Hero size";
+  quickHeroBtn.setAttribute("aria-label", "Toggle 1× / 2× Hero size for " + definition.title);
+  quickHeroBtn.onpointerdown = (event) => event.stopPropagation();
+  quickHeroBtn.onclick = guarded(async () => {
     item.hero = !item.hero;
     card.classList.toggle("is-hero", !!item.hero);
-    setButtonContent(quickHeroBtn, item.hero ? "minimize2" : "maximize2", typeof uiIcon === "function" ? "" : "2×", 13);
+    quickHeroBtn.textContent = item.hero ? "1×" : "2×";
     arrange();
     await saveCanvas();
-  }));
+  });
   quickHeroBtn.hidden = isSticky || isFrame;
   const quickSyncBtn = makeQuickBtn("layers", "Sync", "Sync prompt to sibling cards", guarded(() => syncPromptToSiblings(item, definition)));
   quickSyncBtn.hidden = true;
@@ -1556,7 +1561,7 @@ function renderRecipeCards() {
     const op = definition.operation;
     parts.card.classList.toggle("is-hero", !!item.hero && !["sticky_note", "section_frame"].includes(op));
     if (parts.quickHeroBtn) {
-      setButtonContent(parts.quickHeroBtn, item.hero ? "minimize2" : "maximize2", typeof uiIcon === "function" ? "" : "2×", 13);
+      parts.quickHeroBtn.textContent = item.hero ? "1×" : "2×";
     }
     if (parts.titleSpan) parts.titleSpan.textContent = item.title || definition.title;
     if (op === "section_frame") {

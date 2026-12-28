@@ -689,6 +689,8 @@ p {
   text-align: left;
   min-width: 0;
   flex: 1;
+  line-height: 1.35;
+  padding: 1px 0;
 }
 
 .model-pill-meta {
@@ -1413,6 +1415,13 @@ canvas {
   color: #fff;
 }
 
+:root[data-theme="light"] .model-badge.verified {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.38);
+  color: #065f46;
+  font-weight: 600;
+}
+
 /* Settings & Fanout */
 #scratch-save-dialog,
 #trash-dialog,
@@ -1671,7 +1680,7 @@ canvas {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  max-width: min(360px, 34vw);
+  max-width: none;
   padding-left: 8px;
   border-left: 1px solid var(--line);
 }
@@ -3625,8 +3634,25 @@ body.studio-mode .node.has-media:not(.selected):not(:focus-within):not(.is-runni
   border-color: rgba(255, 255, 255, 0.12);
   background: transparent;
   color: var(--muted);
-  padding: 4px 9px;
+  padding: 4px 7px;
   font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.quickbar-btn.hero-size-btn {
+  font-size: 10.5px;
+  font-weight: 700;
+  min-width: 26px;
+  letter-spacing: -0.02em;
+}
+
+.project-title-btn {
+  min-width: 56px;
+  max-width: 160px;
+}
+
+@media (max-width: 1220px) {
+  .cmd-k-btn kbd { display: none; }
 }
 
 .clear-board-btn:hover:not(:disabled) {
