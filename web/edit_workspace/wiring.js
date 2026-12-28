@@ -861,6 +861,20 @@ function collectCommandItems(query) {
           }
         }),
       });
+      list.push({
+        group: "Add Node",
+        label: "FLUX 3 Max Keyframes Morph",
+        meta: "Motion / 3D",
+        dot: "dot-media",
+        run: guarded(async () => {
+          const created = await addRecipe(videoDef);
+          if (created) {
+            created.endpoint = "blackforestlabs/flux-3-max/keyframes-to-video";
+            renderRecipeCards();
+            await saveCanvas();
+          }
+        }),
+      });
     }
   }
 
@@ -922,6 +936,7 @@ function collectCommandItems(query) {
       { group: "Actions", label: "Fit Canvas", meta: "View", dot: "dot-source", run: () => $("fit")?.click() },
       { group: "Actions", label: "Tidy Layout", meta: "View", dot: "dot-source", run: () => $("tidy-canvas")?.click() },
       { group: "Actions", label: "Compare Models (Fan Out)", meta: "Batch", dot: "dot-visualize", run: () => $("toolbar-fanout")?.click() },
+      { group: "Actions", label: "Export Pin-Up Sheet (PNG)", meta: "Export", dot: "dot-free", run: () => window.exportPinupSheet?.() },
     );
   }
 

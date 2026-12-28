@@ -58,6 +58,16 @@ def map_uploaded_images(endpoint, uploaded_urls):
         return {"image_urls": uploaded_urls}
     if endpoint.endswith("/reference-to-video"):
         return {"image_urls": uploaded_urls}
+    if "keyframes-to-video" in endpoint:
+        n = len(uploaded_urls)
+        if n == 1:
+            return {"keyframes": [{"image_url": uploaded_urls[0], "frame_index": 0}]}
+        return {
+            "keyframes": [
+                {"image_url": url, "frame_index": round(120 * i / (n - 1))}
+                for i, url in enumerate(uploaded_urls)
+            ]
+        }
     if "first-last-frame-to-video" in endpoint:
         if "veo" in endpoint:
             mapped = {"first_frame_url": uploaded_urls[0]}

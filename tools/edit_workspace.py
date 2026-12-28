@@ -1185,7 +1185,16 @@ class Workspace:
             directory = self.path(project["id"])
             target = directory / (run_id + ".png")
             position = "first" if data.get("frame_position") == "first" else "last"
-            w, h = studio_media.extract_video_frame(directory / v_stage["file"], target, position=position)
+            raw_time = data.get("frame_time")
+            frame_time = None
+            if raw_time is not None and str(raw_time).strip() != "":
+                try:
+                    frame_time = float(raw_time)
+                except (TypeError, ValueError) as error:
+                    raise ValueError("Frame timestamp must be a valid number.") from error
+                if not 0.0 <= frame_time <= 3600.0:
+                    raise ValueError("Frame timestamp must be between 0 and 3600 seconds.")
+            w, h = studio_media.extract_video_frame(directory / v_stage["file"], target, position=position, time_seconds=frame_time)
             graph = self.graph(context, data, run_id)
             snapshot = {
                 "id": run_id,
@@ -1208,6 +1217,7 @@ class Workspace:
                 "recipe_id": data.get("recipe_id"),
                 "width": w,
                 "height": h,
+                **({"frame_time": round(frame_time, 3)} if frame_time is not None else {}),
             }
             project.setdefault("stages", []).append(stage)
             project.pop("error", None)

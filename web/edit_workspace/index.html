@@ -36,6 +36,7 @@
         <button id="save-as-template" role="menuitem">Save canvas as template…</button>
         <button id="project-rename" role="menuitem">Rename project…</button>
         <button id="bundle-import" role="menuitem">Import project…</button>
+        <button id="export-pinup-sheet" role="menuitem">Export Pin-Up Sheet (PNG)</button>
         <button id="bundle-export" role="menuitem">Share project…</button>
         <button id="trash-project" role="menuitem">Move project to Trash</button>
         <button id="trash-open" role="menuitem">Open Trash</button>
@@ -200,6 +201,18 @@
       <div class="row"><button id="fal-connect" class="primary-btn">Verify &amp; Save</button><button type="button" id="fal-disconnect">Disconnect</button></div>
     </form>
     <p><a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener noreferrer">Create a Fal API key</a></p>
+  </section>
+  <section id="fast-run-card" class="fast-run-card">
+    <div class="provider-card-header"><strong>Workflow Preferences</strong><span class="model-badge">Speed</span></div>
+    <label>Fast Run (skip cost confirmation)
+      <select id="fast-run-limit">
+        <option value="0">Off — always review cost</option>
+        <option value="0.10">Auto-run under $0.10</option>
+        <option value="0.25">Auto-run under $0.25</option>
+        <option value="0.50">Auto-run under $0.50</option>
+      </select>
+    </label>
+    <p class="fast-run-hint">Cheap single-card runs below this limit start immediately. Batch Run All and unknown or higher costs always ask first.</p>
   </section>
   <details class="advanced-providers">
     <summary>Experimental providers (Google Gemini &amp; Local Ollama)</summary>

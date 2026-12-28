@@ -2478,6 +2478,161 @@ $("source-fanout").onclick = () => {
     });
   }
 };
+window.exportPinupSheet = async function exportPinupSheet() {
+  if (!project) {
+    showStatus("Open a canvas first to export a Pin-Up Sheet.");
+    return;
+  }
+  const allCompleted = (project.recipes || [])
+    .filter((recipe) => {
+      const file = recipe.stage?.file;
+      return file && !/\.(mp4|mov|webm|glb|gltf)$/i.test(file);
+    })
+    .sort((a, b) => ((a.position?.y ?? 0) - (b.position?.y ?? 0)) || ((a.position?.x ?? 0) - (b.position?.x ?? 0)));
+
+  const useSelected = typeof selectedCardIds !== "undefined" && selectedCardIds.size >= 2;
+  const chosen = useSelected
+    ? allCompleted.filter((recipe) => selectedCardIds.has(recipe.id))
+    : allCompleted;
+
+  const cards = (chosen.length ? chosen : allCompleted).slice(0, 16);
+  if (!cards.length) {
+    showStatus("No completed image cards to include in the Pin-Up Sheet.");
+    return;
+  }
+
+  showStatus(`Rendering Pin-Up Sheet (${cards.length} card${cards.length === 1 ? "" : "s"})...`);
+
+  const loadCardImage = (recipe) =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve({ recipe, img });
+      img.onerror = () => resolve({ recipe, img: null });
+      img.src = media(recipe.stage.file);
+    });
+
+  const loaded = (await Promise.all(cards.map(loadCardImage))).filter((item) => item.img);
+  if (!loaded.length) {
+    showStatus("Could not load card images for Pin-Up Sheet.");
+    return;
+  }
+
+  const isLight = (typeof uiTheme !== "undefined" ? uiTheme : document.documentElement.dataset.theme) === "light";
+  const bg = isLight ? "#f4f3ef" : "#0b0b0c";
+  const surface = isLight ? "#ffffff" : "#151518";
+  const border = isLight ? "#d6d3cb" : "#27272c";
+  const ink = isLight ? "#141416" : "#f4f4f5";
+  const muted = isLight ? "#5e5e66" : "#9c9ca6";
+
+  const sheetWidth = 2400;
+  const pad = 72;
+  const gap = 36;
+  const headerH = 128;
+  const cols = loaded.length <= 1 ? 1 : loaded.length <= 4 ? 2 : loaded.length <= 9 ? 3 : 4;
+  const rows = Math.ceil(loaded.length / cols);
+  const cellW = Math.floor((sheetWidth - pad * 2 - gap * (cols - 1)) / cols);
+  const imgBoxH = Math.round(cellW * 0.68);
+  const captionH = 74;
+  const cellH = imgBoxH + captionH;
+  const footerH = 56;
+  const sheetHeight = pad * 2 + headerH + rows * cellH + Math.max(0, rows - 1) * gap + footerH;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = sheetWidth;
+  canvas.height = sheetHeight;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, sheetWidth, sheetHeight);
+
+  // Header
+  ctx.fillStyle = ink;
+  ctx.font = "600 44px Inter, system-ui, -apple-system, sans-serif";
+  ctx.fillText(project.name || "Scratchpad Canvas", pad, pad + 44);
+
+  ctx.fillStyle = muted;
+  ctx.font = "500 22px Inter, system-ui, -apple-system, sans-serif";
+  const dateLabel = new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const subLabel = `${loaded.length} card${loaded.length === 1 ? "" : "s"}${useSelected ? " (selected)" : ""}  •  ${dateLabel}`;
+  ctx.fillText(subLabel, pad, pad + 84);
+
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(pad, pad + headerH - 18);
+  ctx.lineTo(sheetWidth - pad, pad + headerH - 18);
+  ctx.stroke();
+
+  // Grid cells
+  loaded.forEach(({ recipe, img }, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const x = pad + col * (cellW + gap);
+    const y = pad + headerH + row * (cellH + gap);
+
+    ctx.fillStyle = surface;
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 2;
+    ctx.fillRect(x, y, cellW, cellH);
+    ctx.strokeRect(x, y, cellW, cellH);
+
+    const innerPad = 14;
+    const availW = cellW - innerPad * 2;
+    const availH = imgBoxH - innerPad * 2;
+    const scale = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
+    const drawW = img.naturalWidth * scale;
+    const drawH = img.naturalHeight * scale;
+    const drawX = x + innerPad + (availW - drawW) / 2;
+    const drawY = y + innerPad + (availH - drawH) / 2;
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+    const def = typeof recipeDefinitions !== "undefined" ? recipeDefinitions?.[recipe.operation] : null;
+    const title = (recipe.label || def?.label || recipe.operation || "Card").slice(0, 46);
+    const ep = recipe.endpoint || recipe.stage?.endpoint || "";
+    const modelLabel = (typeof modelDisplayName === "function" && ep ? modelDisplayName(recipe.operation, ep) : ep) || recipe.operation || "";
+
+    ctx.fillStyle = ink;
+    ctx.font = "600 22px Inter, system-ui, -apple-system, sans-serif";
+    ctx.fillText(title, x + innerPad, y + imgBoxH + 28);
+
+    ctx.fillStyle = muted;
+    ctx.font = "500 17px Inter, system-ui, -apple-system, sans-serif";
+    ctx.fillText(String(modelLabel).slice(0, 56), x + innerPad, y + imgBoxH + 54);
+  });
+
+  // Footer
+  ctx.fillStyle = muted;
+  ctx.font = "500 18px Inter, system-ui, -apple-system, sans-serif";
+  ctx.fillText("Scratchpad — Glass Box ComfyUI Studio", pad, sheetHeight - pad + 18);
+
+  const safeSlug = String(project.name || "scratchpad")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "scratchpad";
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) {
+    showStatus("Failed to encode Pin-Up Sheet PNG.");
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${safeSlug}-pinup-sheet.png`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showStatus(`Exported Pin-Up Sheet (${loaded.length} card${loaded.length === 1 ? "" : "s"}).`);
+};
+
+if ($("export-pinup-sheet")) {
+  $("export-pinup-sheet").onclick = guarded(async () => {
+    closeMoreMenu();
+    await window.exportPinupSheet();
+  });
+}
+
 if ($("toolbar-fanout")) {
   $("toolbar-fanout").onclick = () => {
     if (typeof openFanoutDialog === "function") {

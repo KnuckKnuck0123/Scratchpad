@@ -11,6 +11,78 @@ const textStageFetching = new Set();
 const inlineMeshViewers = new Map();
 const MAX_INLINE_3D = 3;
 
+const INLINE_COST_HINTS = {
+  "fal-ai/flux/schnell": "~$0.01",
+  "fal-ai/z-image/turbo": "~$0.01",
+  "fal-ai/flux/dev": "~$0.03",
+  "fal-ai/flux/krea": "~$0.03",
+  "krea/v3/text-to-image": "~$0.03",
+  "fal-ai/flux-2-pro/edit": "~$0.05",
+  "fal-ai/nano-banana-2/edit": "~$0.08",
+  "fal-ai/sam-3/image": "~$0.01",
+  "fal-ai/sam-3-1/image": "~$0.01",
+  "fal-ai/trellis-2": "~$0.30",
+  "meta/muse-video-2/image-to-video": "~$0.40",
+  "bytedance/seedance-2.5/flash/image-to-video": "~$0.67",
+  "bytedance/seedance-2.5/image-to-video": "~$1.10",
+  "bytedance/seedance-2.5/us/image-to-video": "~$1.10",
+};
+
+function inlineCostHint(item, definition) {
+  if (!definition) return "";
+  const ep = item?.endpoint || definition.endpoint || "";
+  return INLINE_COST_HINTS[ep] || "";
+}
+
+function drawMarkupStrokes(ctx, w, h, strokes) {
+  if (!strokes || !strokes.length) return;
+  const lineW = Math.max(3, Math.round(Math.min(w, h) * 0.009));
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = lineW;
+  for (const s of strokes) {
+    ctx.strokeStyle = s.color || "#ef4444";
+    ctx.fillStyle = s.color || "#ef4444";
+    if (s.tool === "pen" && s.points?.length) {
+      ctx.beginPath();
+      ctx.moveTo(s.points[0].x * w, s.points[0].y * h);
+      if (s.points.length === 1) {
+        ctx.arc(s.points[0].x * w, s.points[0].y * h, lineW * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        for (let i = 1; i < s.points.length; i++) {
+          ctx.lineTo(s.points[i].x * w, s.points[i].y * h);
+        }
+        ctx.stroke();
+      }
+    } else if (s.tool === "arrow") {
+      const x1 = s.x1 * w, y1 = s.y1 * h, x2 = s.x2 * w, y2 = s.y2 * h;
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const headLen = Math.max(12, lineW * 3.4);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+      ctx.stroke();
+    } else if (s.tool === "circle") {
+      const cx = ((s.x1 + s.x2) * 0.5) * w;
+      const cy = ((s.y1 + s.y2) * 0.5) * h;
+      const rx = Math.max(4, Math.abs(s.x2 - s.x1) * w * 0.5);
+      const ry = Math.max(4, Math.abs(s.y2 - s.y1) * h * 0.5);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function disposeInlineMesh(recipeId) {
   const entry = inlineMeshViewers.get(recipeId);
   if (!entry) return;
@@ -369,6 +441,9 @@ function buildRecipeRequest(item, definition) {
   }
   if (definition.operation === "local_last_frame") {
     req.frame_position = item.frame_position || "last";
+    if (item.frame_time !== undefined && item.frame_time !== null && Number.isFinite(Number(item.frame_time))) {
+      req.frame_time = Number(item.frame_time);
+    }
   }
   if (["text_image", "text_image_four", "sketch_render", "render", "edit", "remove"].includes(definition.operation)) {
     if (item.aspect_ratio && item.aspect_ratio !== "auto") {
@@ -921,6 +996,11 @@ function makeRecipeCard(item, definition) {
     if (parts?.activeStage && typeof openLightbox === "function") openLightbox(parts.activeStage, parts.beforeStage);
   });
   quickExpandBtn.hidden = true;
+  let toggleMarkupMode = () => {};
+  const quickMarkupBtn = makeQuickBtn("pen", "Draw", "Redline markup — draw directly on card", () => {
+    toggleMarkupMode();
+  });
+  quickMarkupBtn.hidden = true;
   const quickDownloadBtn = element("a", undefined, "quickbar-btn quickbar-download");
   quickDownloadBtn.title = "Download result";
   quickDownloadBtn.setAttribute("aria-label", "Download " + definition.title + " result");
@@ -946,7 +1026,7 @@ function makeRecipeCard(item, definition) {
     }
     quickbar.append(swatches);
   }
-  quickbar.append(duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickInspectBtn, quickComfyBtn, quickCopyBtn, quickDownloadBtn, removeBtn);
+  quickbar.append(duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickMarkupBtn, quickInspectBtn, quickComfyBtn, quickCopyBtn, quickDownloadBtn, removeBtn);
   card.append(quickbar);
 
   const heading = element("h2", undefined, "node-title");
@@ -1133,6 +1213,7 @@ function makeRecipeCard(item, definition) {
   setButtonContent(videoAudioBtn, "mute", "", 12);
   videoPlayBtn.onclick = (event) => {
     event.stopPropagation();
+    video.dataset.scrubbed = "";
     if (video.paused) {
       video.dataset.pinned = "1";
       video.play().catch(() => {});
@@ -1156,13 +1237,75 @@ function makeRecipeCard(item, definition) {
   video.addEventListener("volumechange", syncVideoButtons);
   videoOverlay.append(videoPlayBtn, videoAudioBtn);
 
+  const videoScrubBar = element("div", undefined, "video-scrub-bar");
+  videoScrubBar.hidden = true;
+  videoScrubBar.onpointerdown = (event) => event.stopPropagation();
+  const videoScrubRange = element("input", undefined, "video-scrub-range");
+  videoScrubRange.type = "range";
+  videoScrubRange.min = "0";
+  videoScrubRange.max = "1000";
+  videoScrubRange.value = "0";
+  videoScrubRange.setAttribute("aria-label", "Scrub video frame");
+  const videoTimeLabel = element("span", "0.0s", "video-time-label");
+  const videoGrabBtn = element("button", undefined, "video-ctrl-btn video-grab-btn");
+  videoGrabBtn.type = "button";
+  videoGrabBtn.title = "Extract this exact frame as an Image card (Free)";
+  setButtonContent(videoGrabBtn, "crop", "Grab", 11);
+  let scrubbingVideo = false;
+  const syncScrubReadout = () => {
+    const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+    const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    videoTimeLabel.textContent = cur.toFixed(1) + "s";
+    if (!scrubbingVideo && dur > 0) {
+      videoScrubRange.value = String(Math.round((cur / dur) * 1000));
+    }
+  };
+  videoScrubRange.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    scrubbingVideo = true;
+    video.dataset.scrubbed = "1";
+    if (!video.paused) video.pause();
+  });
+  videoScrubRange.addEventListener("input", () => {
+    const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+    if (dur > 0) {
+      video.currentTime = (Number(videoScrubRange.value) / 1000) * dur;
+      videoTimeLabel.textContent = video.currentTime.toFixed(1) + "s";
+    }
+  });
+  const endScrub = () => { scrubbingVideo = false; };
+  videoScrubRange.addEventListener("pointerup", endScrub);
+  videoScrubRange.addEventListener("pointercancel", endScrub);
+  videoScrubRange.addEventListener("change", endScrub);
+  video.addEventListener("timeupdate", syncScrubReadout);
+  video.addEventListener("loadedmetadata", syncScrubReadout);
+  videoGrabBtn.onclick = guarded(async (e) => {
+    e.stopPropagation();
+    const parts = recipeNodes.get(item.id);
+    const st = parts && window.selectedStageForRecipe(item.id);
+    if (!st || st.media_type !== "video") return;
+    const lastFrameDef = recipeDefinitions.find((d) => d.id === "last-frame" || d.operation === "local_last_frame");
+    if (!lastFrameDef) return;
+    if (!video.paused) video.pause();
+    const t = Number((video.currentTime || 0).toFixed(2));
+    const dropPos = { x: card.offsetLeft + card.offsetWidth + 72, y: card.offsetTop };
+    const created = await addRecipe(lastFrameDef, st, dropPos);
+    if (created) {
+      created.frame_time = t;
+      render();
+      await saveCanvas();
+      await submitRun(buildRecipeRequest(created, lastFrameDef));
+    }
+  });
+  videoScrubBar.append(videoScrubRange, videoTimeLabel, videoGrabBtn);
+
   card.addEventListener("pointerenter", () => {
-    if (!video.hidden && video.paused) {
+    if (!video.hidden && video.paused && video.dataset.scrubbed !== "1") {
       video.play().catch(() => {});
     }
   });
   card.addEventListener("pointerleave", () => {
-    if (!video.hidden && video.dataset.pinned !== "1" && !video.paused) {
+    if (!video.hidden && video.dataset.pinned !== "1" && video.dataset.scrubbed !== "1" && !video.paused) {
       video.pause();
     }
   });
@@ -1236,6 +1379,7 @@ function makeRecipeCard(item, definition) {
         ? modelDisplayName(definition.operation, model.value || definition.endpoint)
         : (model.value || definition.endpoint);
       modelPillLabel.textContent = activeName;
+      updateRunButtonLabel();
       recipeControls();
       saveSoon();
     };
@@ -1257,6 +1401,9 @@ function makeRecipeCard(item, definition) {
       text = "Join Clips Free";
     } else if (["cutout", "compare", "local_canny", "local_upscale"].includes(definition.operation)) {
       text = definition.operation === "compare" ? "Build Board" : "Run Free";
+    } else {
+      const hint = inlineCostHint(item, definition);
+      if (hint) text = "Generate · " + hint;
     }
     setButtonContent(runButton, isCropNode ? "crop" : "sparkles", text, 13);
   }
@@ -1366,24 +1513,30 @@ function makeRecipeCard(item, definition) {
 
   const variants = element("div", undefined, "variations");
   let framePosBtns = null;
+  let frameTimeChip = null;
   if (op === "local_last_frame") {
     const framePosRow = element("div", undefined, "frame-pos-row");
     framePosBtns = {};
     for (const [posVal, posLabel] of [["last", "Last Frame"], ["first", "First Frame"]]) {
       const chip = element("button", posLabel, "preset-chip");
       chip.type = "button";
-      chip.classList.toggle("active", (item.frame_position || "last") === posVal);
+      chip.classList.toggle("active", !item.frame_time && (item.frame_position || "last") === posVal);
       chip.onclick = (e) => {
         e.stopPropagation();
+        item.frame_time = null;
         item.frame_position = posVal;
         for (const [k, btn] of Object.entries(framePosBtns)) {
           btn.classList.toggle("active", k === posVal);
         }
+        if (frameTimeChip) frameTimeChip.hidden = true;
         saveSoon();
       };
       framePosBtns[posVal] = chip;
       framePosRow.append(chip);
     }
+    frameTimeChip = element("span", "", "preset-chip active");
+    frameTimeChip.hidden = true;
+    framePosRow.append(frameTimeChip);
     body.insertBefore(framePosRow, actions);
   }
   let videoJoinPill = null;
@@ -1573,7 +1726,187 @@ function makeRecipeCard(item, definition) {
     nodeMedia.append(inlineMeshStage, inlineMeshBtn);
   }
 
-  nodeMedia.append(image, video, videoOverlay, mediaCaptionBar, emptyBox);
+  const markupCanvas = document.createElement("canvas");
+  markupCanvas.className = "markup-canvas";
+  markupCanvas.hidden = true;
+  const markupToolbar = element("div", undefined, "markup-toolbar");
+  markupToolbar.hidden = true;
+  markupToolbar.onpointerdown = (e) => e.stopPropagation();
+
+  let markupState = {
+    active: false,
+    tool: "pen",
+    color: "#ef4444",
+    strokes: [],
+    drawing: null,
+  };
+
+  const redrawMarkupCanvas = () => {
+    const w = markupCanvas.width, h = markupCanvas.height;
+    if (!w || !h) return;
+    const ctx = markupCanvas.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+    const list = markupState.drawing ? [...markupState.strokes, markupState.drawing] : markupState.strokes;
+    drawMarkupStrokes(ctx, w, h, list);
+  };
+
+  const syncMarkupOverlayGeometry = () => {
+    const w = Math.max(1, image.clientWidth || nodeMedia.clientWidth);
+    const h = Math.max(1, image.clientHeight || nodeMedia.clientHeight);
+    markupCanvas.width = w;
+    markupCanvas.height = h;
+    markupCanvas.style.left = image.offsetLeft + "px";
+    markupCanvas.style.top = image.offsetTop + "px";
+    markupCanvas.style.width = w + "px";
+    markupCanvas.style.height = h + "px";
+    redrawMarkupCanvas();
+  };
+
+  toggleMarkupMode = (forceState) => {
+    const next = typeof forceState === "boolean" ? forceState : !markupState.active;
+    if (next) {
+      const parts = recipeNodes.get(item.id);
+      if (!parts?.activeStage || image.hidden) return;
+    }
+    markupState.active = next;
+    card.classList.toggle("is-markup-active", next);
+    markupCanvas.hidden = !next;
+    markupToolbar.hidden = !next;
+    if (next) syncMarkupOverlayGeometry();
+    arrange();
+  };
+
+  const normPt = (event) => {
+    const r = markupCanvas.getBoundingClientRect();
+    if (!r.width || !r.height) return { x: 0.5, y: 0.5 };
+    return {
+      x: Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - r.top) / r.height)),
+    };
+  };
+
+  markupCanvas.addEventListener("pointerdown", (e) => {
+    if (!markupState.active || e.button !== 0) return;
+    e.stopPropagation();
+    const p = normPt(e);
+    if (markupState.tool === "pen") {
+      markupState.drawing = { tool: "pen", color: markupState.color, points: [p] };
+    } else {
+      markupState.drawing = { tool: markupState.tool, color: markupState.color, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+    }
+    markupCanvas.setPointerCapture(e.pointerId);
+    redrawMarkupCanvas();
+  });
+  markupCanvas.addEventListener("pointermove", (e) => {
+    if (!markupState.drawing) return;
+    e.stopPropagation();
+    const p = normPt(e);
+    if (markupState.drawing.tool === "pen") {
+      markupState.drawing.points.push(p);
+    } else {
+      markupState.drawing.x2 = p.x;
+      markupState.drawing.y2 = p.y;
+    }
+    redrawMarkupCanvas();
+  });
+  const endMarkupStroke = (e) => {
+    if (!markupState.drawing) return;
+    e.stopPropagation();
+    markupState.strokes.push(markupState.drawing);
+    markupState.drawing = null;
+    redrawMarkupCanvas();
+  };
+  markupCanvas.addEventListener("pointerup", endMarkupStroke);
+  markupCanvas.addEventListener("pointercancel", endMarkupStroke);
+
+  const swatchBtns = [];
+  for (const hex of ["#ef4444", "#38bdf8", "#facc15"]) {
+    const sb = element("button", "", "markup-swatch");
+    sb.type = "button";
+    sb.style.background = hex;
+    sb.title = "Ink color";
+    sb.classList.toggle("active", hex === markupState.color);
+    sb.onclick = () => {
+      markupState.color = hex;
+      swatchBtns.forEach((b) => b.classList.toggle("active", b === sb));
+    };
+    swatchBtns.push(sb);
+    markupToolbar.append(sb);
+  }
+  const toolBtns = [];
+  for (const [toolId, toolLabel] of [["pen", "Pen"], ["arrow", "Arrow"], ["circle", "Circle"]]) {
+    const tb = element("button", toolLabel, "markup-tool-btn");
+    tb.type = "button";
+    tb.classList.toggle("active", toolId === markupState.tool);
+    tb.onclick = () => {
+      markupState.tool = toolId;
+      toolBtns.forEach((b) => b.classList.toggle("active", b === tb));
+    };
+    toolBtns.push(tb);
+    markupToolbar.append(tb);
+  }
+  const undoMarkupBtn = element("button", "Undo", "markup-tool-btn");
+  undoMarkupBtn.type = "button";
+  undoMarkupBtn.onclick = () => { markupState.strokes.pop(); redrawMarkupCanvas(); };
+  const clearMarkupBtn = element("button", "Clear", "markup-tool-btn");
+  clearMarkupBtn.type = "button";
+  clearMarkupBtn.onclick = () => { markupState.strokes = []; redrawMarkupCanvas(); };
+  const doneMarkupBtn = element("button", "Done", "markup-tool-btn");
+  doneMarkupBtn.type = "button";
+  doneMarkupBtn.onclick = () => toggleMarkupMode(false);
+  const sendMarkupBtn = element("button", "Send → Edit", "primary-btn markup-send-btn");
+  sendMarkupBtn.type = "button";
+  sendMarkupBtn.onclick = guarded(async () => {
+    const st = window.selectedStageForRecipe(item.id);
+    if (!st?.file) return;
+    if (!markupState.strokes.length) {
+      throw new Error("Draw a markup stroke on the image before sending.");
+    }
+    const baseImg = await new Promise((resolve, reject) => {
+      const loader = new Image();
+      loader.crossOrigin = "anonymous";
+      loader.onload = () => resolve(loader);
+      loader.onerror = () => reject(new Error("Could not load card image for markup export."));
+      loader.src = media(st.file);
+    });
+    const outW = baseImg.naturalWidth || st.width || 1024;
+    const outH = baseImg.naturalHeight || st.height || 1024;
+    const off = document.createElement("canvas");
+    off.width = outW;
+    off.height = outH;
+    const octx = off.getContext("2d");
+    octx.drawImage(baseImg, 0, 0, outW, outH);
+    drawMarkupStrokes(octx, outW, outH, markupState.strokes);
+    const dataUrl = off.toDataURL("image/png");
+    const added = await api("add-image", { id: project.id, image: dataUrl, name: "redline-markup.png" });
+    if (typeof window.mergeServerProjectPreservingCanvas === "function") {
+      window.mergeServerProjectPreservingCanvas(added.project || added);
+    } else if (added?.project || added?.stages) {
+      project = added.project || added;
+    }
+    const uploadedStage = added?.stage || project?.stages?.at(-1);
+    markupState.strokes = [];
+    toggleMarkupMode(false);
+    const editDef = recipeDefinitions.find((r) => r.id === "image-edit" || r.operation === "render");
+    if (editDef && uploadedStage) {
+      const dropPos = { x: card.offsetLeft + card.offsetWidth + 72, y: card.offsetTop };
+      const created = await addRecipe(editDef, uploadedStage, dropPos);
+      if (created) {
+        created.prompt = "Follow the visual markup annotations accurately and remove all markup ink lines, preserving everything else.";
+        render();
+        await saveCanvas();
+        if (typeof selectCard === "function") selectCard(created.id);
+        const createdParts = recipeNodes.get(created.id);
+        if (createdParts?.prompt) createdParts.prompt.focus();
+      }
+    } else {
+      render();
+      await saveCanvas();
+    }
+  });
+  markupToolbar.append(undoMarkupBtn, clearMarkupBtn, doneMarkupBtn, sendMarkupBtn);
+
+  nodeMedia.append(image, video, videoOverlay, videoScrubBar, markupCanvas, mediaCaptionBar, emptyBox);
 
   const runningOverlay = element("div", undefined, "running-overlay");
   runningOverlay.hidden = true;
@@ -1596,19 +1929,21 @@ function makeRecipeCard(item, definition) {
   nextVerBtn.setAttribute("aria-label", "Next version");
   versionBar.append(prevVerBtn, verLabel, nextVerBtn);
 
-  card.append(nodeMedia, versionBar, body);
+  card.append(nodeMedia, markupToolbar, versionBar, body);
   $("board").append(card);
 
   recipeNodes.set(item.id, {
     item, definition, model, modelPill, modelPillLabel, card, nodeMedia, runningOverlay, runningOverlayText,
     versionBar, prevVerBtn, verLabel, nextVerBtn, image, video, videoOverlay, videoPlayBtn, videoAudioBtn,
+    videoScrubBar, videoScrubRange, videoTimeLabel, videoGrabBtn,
     syncVideoButtons, mediaCaptionBar, emptyBox, dropZone, fileInput,
+    markupCanvas, markupToolbar, toggleMarkupMode, syncMarkupOverlayGeometry,
     cropStage, cropImg, cropBox, wipeStage, wipeBeforeImg, wipeAfterImg, wipeDivider,
     inlineMeshStage, inlineMeshBtn, titleSpan,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
-    framePosBtns, videoJoinPill,
+    framePosBtns, frameTimeChip, videoJoinPill,
     sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
-    inspectMesh, inspectBtn, duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
+    inspectMesh, inspectBtn, duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickMarkupBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
   });
   return recipeNodes.get(item.id);
 }
@@ -1684,9 +2019,14 @@ function renderRecipeCards() {
     parts.updateRunButtonLabel();
     const selected = recipeInputs(item, definition);
     if (parts.framePosBtns) {
+      const hasCustomTime = item.frame_time !== undefined && item.frame_time !== null && Number.isFinite(Number(item.frame_time));
       const activePos = item.frame_position || "last";
       for (const [k, btn] of Object.entries(parts.framePosBtns)) {
-        btn.classList.toggle("active", k === activePos);
+        btn.classList.toggle("active", !hasCustomTime && k === activePos);
+      }
+      if (parts.frameTimeChip) {
+        parts.frameTimeChip.hidden = !hasCustomTime;
+        if (hasCustomTime) parts.frameTimeChip.textContent = "At " + Number(item.frame_time).toFixed(2) + "s";
       }
     }
     if (parts.videoJoinPill) {
@@ -1775,6 +2115,14 @@ function renderRecipeCards() {
     }
     const hasVariations = (definition.text_only && batch.length > 0) || (isPbr && batch.length > 1);
     if (definition.text_only || isPbr) renderVariations(parts.variants, hasVariations ? batch : []);
+    if (parts.quickMarkupBtn) {
+      const canMarkup = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only && !parts.cropStage && !parts.wipeStage && !parts.sketch && !hasVariations && op !== "mesh");
+      parts.quickMarkupBtn.hidden = !canMarkup;
+      if (!canMarkup && parts.toggleMarkupMode) parts.toggleMarkupMode(false);
+      else if (canMarkup && parts.card.classList.contains("is-markup-active") && parts.syncMarkupOverlayGeometry) {
+        requestAnimationFrame(() => parts.syncMarkupOverlayGeometry());
+      }
+    }
 
     let beforeStage = null;
     if (parts.sketch) {
@@ -1860,13 +2208,15 @@ function renderRecipeCards() {
 
     parts.video.hidden = stage?.media_type !== "video";
     if (parts.videoOverlay) parts.videoOverlay.hidden = stage?.media_type !== "video";
+    if (parts.videoScrubBar) parts.videoScrubBar.hidden = stage?.media_type !== "video";
     if (stage?.media_type === "video") {
       const url = new URL(media(stage.file), location.href).href;
       if (parts.video.src !== url) parts.video.src = url;
       parts.video.poster = media(stage.preview_file || "source.png");
       if (parts.syncVideoButtons) parts.syncVideoButtons();
-    } else if (parts.video.dataset.pinned) {
+    } else if (parts.video.dataset.pinned || parts.video.dataset.scrubbed) {
       parts.video.dataset.pinned = "";
+      parts.video.dataset.scrubbed = "";
       if (!parts.video.paused) parts.video.pause();
     }
 

@@ -207,3 +207,61 @@ def test_first_last_frame_end_port_and_bundle_roundtrip(tmp_path):
     dest = Workspace(tmp_path / "dst", "http://localhost")
     imported = import_bundle(dest.projects, archive)
     assert imported["canvas"]["recipes"][0]["frame_position"] == "first"
+
+
+def test_extract_video_frame_at_custom_timestamp_and_bundle_roundtrip(tmp_path):
+    ws = Workspace(tmp_path / "src", "http://127.0.0.1:8188")
+    project = ws.create({"image": _make_png_b64((64, 48)), "name": "Scrub"})
+    directory = ws.path(project["id"])
+    vid_path = directory / "scrub.mp4"
+    red = np.full((48, 64, 3), 0, dtype=np.uint8)
+    red[:, :] = (220, 30, 30)
+    blue = np.full((48, 64, 3), 0, dtype=np.uint8)
+    blue[:, :] = (30, 80, 220)
+    # 24 frames at 12fps = 2.0s total (0.0-1.0s red, 1.0-2.0s blue)
+    _make_mp4(vid_path, [red] * 12 + [blue] * 12, fps=12)
+    project["stages"].append({
+        "id": "v-scrub",
+        "operation": "video",
+        "media_type": "video",
+        "file": "scrub.mp4",
+        "preview_file": "source.png",
+    })
+    ws.save(project)
+
+    res_early = ws.run(project, {"operation": "local_last_frame", "input_stage": "v-scrub", "recipe_id": "g1", "frame_time": 0.1})
+    with Image.open(directory / res_early["stages"][-1]["file"]) as img:
+        r, _, b = img.getpixel((32, 24))
+        assert r > 180 and b < 80
+
+    res_late = ws.run(res_early, {"operation": "local_last_frame", "input_stage": "v-scrub", "recipe_id": "g2", "frame_time": 1.4})
+    late_st = res_late["stages"][-1]
+    assert late_st["frame_time"] == 1.4
+    with Image.open(directory / late_st["file"]) as img:
+        r, _, b = img.getpixel((32, 24))
+        assert b > 180 and r < 80
+
+    # Roundtrip frame_time in bundle recipe + stage
+    r_id = "recipe-" + str(uuid.uuid4())
+    res_late["canvas"]["recipes"] = [{
+        "id": r_id,
+        "type": "last-frame",
+        "input": "v-scrub",
+        "frame_time": 1.4,
+        "position": {"x": 80, "y": 80},
+    }]
+    archive = io.BytesIO()
+    export_bundle(directory, res_late, archive)
+    dest = Workspace(tmp_path / "dst", "http://127.0.0.1:8188")
+    imported = import_bundle(dest.projects, archive)
+    assert imported["canvas"]["recipes"][0]["frame_time"] == 1.4
+
+
+def test_flux_3_max_keyframes_mapping_and_model_catalog():
+    assert studio_models.FLUX_3_MAX_KEYFRAMES in studio_models.MODELS["video"]
+    assert scratchpad_nodes.map_uploaded_images(studio_models.FLUX_3_MAX_KEYFRAMES, ["https://a", "https://b"]) == {
+        "keyframes": [
+            {"image_url": "https://a", "frame_index": 0},
+            {"image_url": "https://b", "frame_index": 120},
+        ]
+    }

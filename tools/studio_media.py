@@ -161,8 +161,8 @@ def delivered_asset(path, contract):
             "bytes": path.stat().st_size, "sha256": digest, "observed": inspect(path, path.suffix)}
 
 
-def extract_video_frame(video_path, target_png, position="last"):
-    """Extract the first or final frame from a local MP4 using PyAV cleanly."""
+def extract_video_frame(video_path, target_png, position="last", time_seconds=None):
+    """Extract the first, final, or timestamped frame from a local MP4 using PyAV cleanly."""
     import av
 
     pos = "first" if position == "first" else "last"
@@ -171,20 +171,41 @@ def extract_video_frame(video_path, target_png, position="last"):
         if not container.streams.video:
             raise ValueError("The MP4 contains no video stream.")
         stream = container.streams.video[0]
-        if pos == "last" and stream.duration and stream.time_base:
-            try:
-                seek_target = max(0, int(stream.duration * 0.9))
-                container.seek(seek_target, stream=stream, backward=True, any_frame=False)
-            except Exception:
-                pass
-        for frame in container.decode(video=0):
-            chosen = frame
-            if pos == "first":
-                break
-        if chosen is None and pos == "last":
-            container.seek(0, stream=stream, backward=True, any_frame=True)
+        if time_seconds is not None:
+            target_sec = max(0.0, float(time_seconds))
+            if stream.time_base:
+                try:
+                    seek_pts = max(0, int(target_sec / float(stream.time_base)))
+                    container.seek(seek_pts, stream=stream, backward=True, any_frame=False)
+                except Exception:
+                    pass
             for frame in container.decode(video=0):
                 chosen = frame
+                if frame.time is not None and float(frame.time) >= target_sec:
+                    break
+            if chosen is None:
+                try:
+                    container.seek(0, stream=stream, backward=True, any_frame=True)
+                except Exception:
+                    pass
+                for frame in container.decode(video=0):
+                    chosen = frame
+                    break
+        else:
+            if pos == "last" and stream.duration and stream.time_base:
+                try:
+                    seek_target = max(0, int(stream.duration * 0.9))
+                    container.seek(seek_target, stream=stream, backward=True, any_frame=False)
+                except Exception:
+                    pass
+            for frame in container.decode(video=0):
+                chosen = frame
+                if pos == "first":
+                    break
+            if chosen is None and pos == "last":
+                container.seek(0, stream=stream, backward=True, any_frame=True)
+                for frame in container.decode(video=0):
+                    chosen = frame
     if chosen is None:
         raise ValueError("The MP4 contains no decodable video frames.")
     img = chosen.to_image().convert("RGB")

@@ -10,6 +10,7 @@ SEEDANCE_FLASH = "bytedance/seedance-2.5/flash/image-to-video"
 SEEDANCE_GLOBAL = "bytedance/seedance-2.5/image-to-video"
 MUSE_VIDEO_2 = "meta/muse-video-2/image-to-video"
 FLUX_3_FIRST_LAST = "blackforestlabs/flux-3/first-last-frame-to-video"
+FLUX_3_MAX_KEYFRAMES = "blackforestlabs/flux-3-max/keyframes-to-video"
 VEO_31_FIRST_LAST = "fal-ai/veo3.1/first-last-frame-to-video"
 VEO_31_FAST_FIRST_LAST = "fal-ai/veo3.1/fast/first-last-frame-to-video"
 MESHY = "meshy/v7.1/image-to-3d"
@@ -158,6 +159,7 @@ MODELS = {
         "alibaba/wan-3.0/image-to-video": "Wan 3.0",
         "alibaba/wan-3.0-prime/image-to-video": "Wan 3.0 Prime",
         "blackforestlabs/flux-3-max/image-to-video": "FLUX 3 Max Video",
+        FLUX_3_MAX_KEYFRAMES: "FLUX 3 Max Keyframes",
         "blackforestlabs/flux-3.1/fast/image-to-video": "FLUX 3.1 Fast Video",
         FLUX_3_FIRST_LAST: "FLUX 3 First→Last Frame",
         VEO_31_FIRST_LAST: "Veo 3.1 First→Last",

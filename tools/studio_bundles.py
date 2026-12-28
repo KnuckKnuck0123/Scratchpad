@@ -60,6 +60,13 @@ def shape(data, fields):
     return {field: parser(data[field]) for field, parser in fields.items() if field in data}
 
 
+def _frame_time(value):
+    parsed = round(number(value), 3)
+    if not 0.0 <= parsed <= 3600.0:
+        raise ValueError("Invalid frame timestamp.")
+    return parsed
+
+
 def recipe_data(item):
     item_id = identifier(item["id"])
     if not re.fullmatch(r"recipe-[0-9a-f-]{36}", item_id):
@@ -70,6 +77,7 @@ def recipe_data(item):
                            "reference_source": text, "title": lambda v: text(v, 200),
                            "hero": lambda v: bool(v), "note_color": lambda v: text(v, 40),
                            "frame_color": lambda v: text(v, 40), "wipe_pos": number, "frame_position": text,
+                           "frame_time": _frame_time,
                            "crop_rect": lambda v: {k: number(v[k]) for k in ("x", "y", "w", "h")},
                            "frame_size": lambda v: {"w": number(v["w"]), "h": number(v["h"])},
                            "provider": text, "model": text, "system_role": text, "aspect_ratio": text})}
@@ -114,7 +122,7 @@ def stage_data(stage):
                               "recipe_id": lambda value: identifier(value) if value else None,
                               "preview_file": filename, "reference_file": filename, "batch_id": identifier, "variation": integer,
                               "outside_changed_pixels": integer, "endpoint": lambda value: text(value) if value else None,
-                              "map_type": text,
+                              "map_type": text, "frame_time": _frame_time,
                               "observed": lambda value: shape(value, observed),
                               "requested": lambda value: shape(value, requested), "estimate_usd": number})}
     return result

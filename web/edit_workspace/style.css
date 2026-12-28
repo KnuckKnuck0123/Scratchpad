@@ -1651,6 +1651,24 @@ canvas {
   background: #17171b;
 }
 
+.fast-run-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  background: #17171b;
+  margin-top: 10px;
+}
+
+.fast-run-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .fast-run-card {
+  background: #f8fafc;
+}
+
 .provider-card-header {
   display: flex;
   align-items: center;
@@ -4201,6 +4219,131 @@ body.studio-mode .node.has-media:not(.selected):not(:focus-within):not(.is-runni
 
 .node-dot.dot-organize {
   background: #fbbf24;
+}
+
+/* Video Scrubber & Grab Frame Bar */
+.video-scrub-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 34px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(10, 10, 14, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  z-index: 6;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.node:hover .video-scrub-bar,
+.node.selected .video-scrub-bar,
+.node:focus-within .video-scrub-bar {
+  opacity: 1;
+}
+
+.video-scrub-range {
+  flex: 1;
+  min-width: 60px;
+  height: 4px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.video-time-label {
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  min-width: 30px;
+  text-align: right;
+}
+
+.video-grab-btn {
+  background: rgba(56, 189, 248, 0.18);
+  color: #bae6fd;
+  padding: 3px 8px;
+}
+
+.video-grab-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.34);
+}
+
+/* On-Card Trace Paper / Redline Markup */
+.markup-canvas {
+  position: absolute;
+  z-index: 8;
+  cursor: crosshair;
+  touch-action: none;
+  border-radius: 4px;
+}
+
+.node.is-markup-active {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35), var(--shadow-lg);
+}
+
+.markup-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 7px 10px;
+  background: rgba(16, 17, 22, 0.96);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="light"] .markup-toolbar {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.markup-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+}
+
+.markup-swatch.active {
+  border-color: #ffffff;
+  transform: scale(1.18);
+}
+
+:root[data-theme="light"] .markup-swatch.active {
+  border-color: #0f172a;
+}
+
+.markup-tool-btn {
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+
+.markup-tool-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+
+:root[data-theme="light"] .markup-tool-btn.active {
+  background: rgba(2, 132, 199, 0.16);
+  border-color: rgba(2, 132, 199, 0.65);
+  color: #0369a1;
+}
+
+.markup-send-btn {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 4px 10px;
 }
 
 /* Video-to-Video emerald wire & frame/join pills */

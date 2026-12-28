@@ -6,6 +6,42 @@ const ZERO_COST_OPERATIONS = new Set(["cutout", "export", "compare", "local_upsc
 window.activeJobMetaByRecipe = new Map();
 const submittingCards = new Set();
 const SESSION_SPEND_STORAGE_KEY = "scratchpad_session_spend_usd";
+const FAST_RUN_STORAGE_KEY = "scratchpad_fast_run_limit";
+
+window.getFastRunLimit = function getFastRunLimit() {
+  try {
+    const raw = window.localStorage?.getItem(FAST_RUN_STORAGE_KEY);
+    const val = Number.parseFloat(raw);
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  } catch {
+    return 0;
+  }
+};
+
+window.setFastRunLimit = function setFastRunLimit(val) {
+  const num = Number.parseFloat(val);
+  const clean = Number.isFinite(num) && num > 0 ? num : 0;
+  try {
+    if (clean > 0) window.localStorage?.setItem(FAST_RUN_STORAGE_KEY, clean.toFixed(2));
+    else window.localStorage?.removeItem(FAST_RUN_STORAGE_KEY);
+  } catch {}
+  return clean;
+};
+
+const fastRunSelect = document.getElementById("fast-run-limit");
+if (fastRunSelect) {
+  const currentLimit = window.getFastRunLimit();
+  const formatted = currentLimit > 0 ? currentLimit.toFixed(2) : "0";
+  if ([...fastRunSelect.options].some(o => o.value === formatted)) {
+    fastRunSelect.value = formatted;
+  }
+  fastRunSelect.onchange = () => {
+    const next = window.setFastRunLimit(fastRunSelect.value);
+    if (typeof showStatus === "function") {
+      showStatus(next > 0 ? "Fast Run enabled (auto-run under $" + next.toFixed(2) + ")." : "Cost confirmation always on.");
+    }
+  };
+}
 
 window.getSessionSpend = function getSessionSpend() {
   try {
@@ -73,11 +109,28 @@ async function submitRun(request) {
   try {
     let quoteUsd = 0;
     if (!isZeroCostOperation(request)) {
-      const token = await reviewCost(request);
-      if (!token) return;
+      const fastLimit = window.getFastRunLimit();
+      let token = null;
+      if (fastLimit > 0) {
+        try {
+          const quote = await api("quote", request);
+          if (quote && quote.credential_source !== "none" && quote.usd !== null && quote.usd !== undefined && Number(quote.usd) <= fastLimit && quote.token) {
+            token = quote.token;
+            quoteUsd = Number(quote.usd) || 0;
+            if (typeof showStatus === "function") {
+              const shortEp = (quote.endpoint || request.operation || "").split("/").at(-1);
+              showStatus("Fast Run · " + shortEp + " (~$" + quoteUsd.toFixed(2) + ")…");
+            }
+          }
+        } catch {}
+      }
+      if (!token) {
+        token = await reviewCost(request);
+        if (!token) return;
+        quoteUsd = Number(request._quoteUsd) || 0;
+        delete request._quoteUsd;
+      }
       request.quote_token = token;
-      quoteUsd = Number(request._quoteUsd) || 0;
-      delete request._quoteUsd;
     }
     const meta = {
       recipeId: request.recipe_id || null,
