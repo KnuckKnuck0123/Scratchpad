@@ -80,6 +80,9 @@ def recipe_data(item):
                            "frame_time": _frame_time,
                            "crop_rect": lambda v: {k: number(v[k]) for k in ("x", "y", "w", "h")},
                            "frame_size": lambda v: {"w": number(v["w"]), "h": number(v["h"])},
+                           "horizontal_angle": number, "vertical_angle": number, "zoom": number,
+                           "lighting_style": lambda v: text(v, 80), "light_direction": lambda v: text(v, 40),
+                           "expand_mode": lambda v: text(v, 40),
                            "provider": text, "model": text, "system_role": text, "aspect_ratio": text})}
 
 

@@ -20,7 +20,7 @@ def test_all_curated_fal_models_exist_in_catalog_and_validate():
     for op, models in studio_models.MODELS.items():
         if op in studio_models.DIRECT_OPERATIONS:
             continue
-        minimum = 1 if op == "pbr_text" else 2
+        minimum = 1 if op in ("pbr_text", "video_audio") else 2
         assert len(models) >= minimum, op
         for endpoint in models:
             assert endpoint in catalog["models"], f"{op}: {endpoint} missing from catalog"

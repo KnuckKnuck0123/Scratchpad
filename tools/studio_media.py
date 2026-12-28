@@ -20,6 +20,12 @@ MEDIA_RECIPES = {
                             "output_format": "mp4", "codec": "H264", "aspect_ratio": "auto"}},
     "video_edit": {"endpoint": "blackforestlabs/flux-3/extend-video", "node": "ScratchpadFalRender",
                    "extension": ".mp4", "media_type": "video", "arguments": {}},
+    "text_video": {"endpoint": "blackforestlabs/flux-3.1/fast/text-to-video", "node": "ScratchpadFalRender",
+                   "extension": ".mp4", "media_type": "video", "arguments": {}},
+    "ref_video": {"endpoint": "blackforestlabs/flux-3.1/reference-to-video", "node": "ScratchpadFalRender",
+                  "extension": ".mp4", "media_type": "video", "arguments": {}},
+    "video_audio": {"endpoint": "fal-ai/kling-video/video-to-audio", "node": "ScratchpadFalRender",
+                    "extension": ".mp4", "media_type": "video", "arguments": {}},
     "mesh": {"endpoint": "fal-ai/trellis-2", "node": "ScratchpadFalRender", "extension": ".glb", "media_type": "mesh",
              "arguments": {"resolution": 512, "texture_size": 1024, "decimation_target": 50000}},
 }
@@ -38,6 +44,29 @@ def media_contract(data, catalog=None):
         if endpoint not in MODELS.get("video_edit", {}) and endpoint not in allowed_v2v:
             raise ValueError("Use this recipe's curated endpoint.")
         contract = {**contract, "endpoint": endpoint, "arguments": {}}
+    elif operation == "text_video":
+        allowed_t2v = (catalog or {}).get("categories", {}).get("text-to-video", ())
+        if endpoint not in MODELS.get("text_video", {}) and endpoint not in allowed_t2v:
+            raise ValueError("Use this recipe's curated endpoint.")
+        args = {}
+        ratio = data.get("aspect_ratio")
+        if ratio and ratio != "auto":
+            args["aspect_ratio"] = ratio
+        contract = {**contract, "endpoint": endpoint, "arguments": args}
+    elif operation == "ref_video":
+        allowed_i2v = (catalog or {}).get("categories", {}).get("image-to-video", ())
+        if endpoint not in MODELS.get("ref_video", {}) and endpoint not in allowed_i2v:
+            raise ValueError("Use this recipe's curated endpoint.")
+        args = {}
+        ratio = data.get("aspect_ratio")
+        if ratio and ratio != "auto":
+            args["aspect_ratio"] = ratio
+        contract = {**contract, "endpoint": endpoint, "arguments": args}
+    elif operation == "video_audio":
+        allowed_v2a = (catalog or {}).get("categories", {}).get("video-to-audio", ())
+        if endpoint not in MODELS.get("video_audio", {}) and endpoint not in allowed_v2a:
+            raise ValueError("Use this recipe's curated endpoint.")
+        contract = {**contract, "endpoint": endpoint, "arguments": {}}
     elif operation == "mesh" and endpoint == contract["endpoint"]:
         pass
     elif operation == "mesh" and endpoint in (MESHY, MESHY_75):
@@ -52,7 +81,7 @@ def media_contract(data, catalog=None):
         contract = {**contract, "endpoint": endpoint, "arguments": {}}
     else:
         raise ValueError("Use this recipe's curated endpoint.")
-    if operation == "video" and not data.get("prompt", "").strip():
+    if operation in ("video", "text_video", "ref_video") and not data.get("prompt", "").strip():
         raise ValueError("Describe the motion before generating a video.")
     return contract
 

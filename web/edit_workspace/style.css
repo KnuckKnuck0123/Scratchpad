@@ -4386,3 +4386,16 @@ body.studio-mode .node.has-media:not(.selected):not(:focus-within):not(.is-runni
   background: rgba(16, 185, 129, 0.1);
   border-color: rgba(5, 150, 105, 0.35);
 }
+
+
+.card-preset-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.card-preset-btn {
+  font-size: 11px;
+  padding: 4px 8px;
+}

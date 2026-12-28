@@ -32,7 +32,14 @@ const DEFAULT_OPERATION_CATEGORIES = {
   upscale: "image-to-image",
   video: "image-to-video",
   video_edit: "video-to-video",
+  text_video: "text-to-video",
+  ref_video: "image-to-video",
+  video_audio: "video-to-audio",
   mesh: "image-to-3d",
+  multi_ref: "image-to-image",
+  outpaint: "image-to-image",
+  camera_angle: "image-to-image",
+  relight: "image-to-image",
   depth: "image-to-image",
   material_id: "image-to-image",
   detect: "image-to-image",
@@ -1805,15 +1812,17 @@ function renderModelCatalog() {
         $("model-catalog-dialog").close();
       };
       row.append(use);
-    } else if (!modelCatalogContext && project && ["text-to-image", "image-to-image", "image-to-video", "video-to-video", "image-to-3d"].includes(model.category)) {
+    } else if (!modelCatalogContext && project && ["text-to-image", "image-to-image", "text-to-video", "image-to-video", "video-to-video", "video-to-audio", "image-to-3d"].includes(model.category)) {
       const addBtn = element("button", "Add card");
       addBtn.disabled = !!opening;
       addBtn.onclick = guarded(async () => {
         const recipeMap = {
           "text-to-image": "text-image",
           "image-to-image": "sketch-render",
+          "text-to-video": "text-video",
           "image-to-video": "video",
           "video-to-video": "video-edit",
+          "video-to-audio": "video-audio",
           "image-to-3d": "mesh",
         };
         const def = recipeDefinitions.find(r => r.id === recipeMap[model.category]);

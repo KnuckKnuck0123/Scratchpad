@@ -37,6 +37,16 @@ ASPECT_SIZES = {
     "3:4": (768, 1024),
     "16:9": (1344, 768),
     "9:16": (768, 1344),
+    "21:9": (1536, 640),
+}
+BRIA_RELIGHT_TYPES = {
+    "golden_hour": "golden hour warm sunset lighting",
+    "blue_hour": "cool blue hour twilight lighting",
+    "soft": "soft overcast daylight lighting",
+    "studio": "clean diffused studio softbox lighting",
+    "dramatic": "dramatic rim lighting with deep shadows",
+    "neon": "vibrant neon night lighting",
+    "natural": "natural daylight lighting",
 }
 RENDER_OPERATIONS = ("render_a", "render_b", "render", "sketch_render")
 LIVE_BOARD_ID = "00000000-0000-4000-8000-000000000001"
@@ -606,7 +616,7 @@ class Workspace:
         op = data["operation"]
         if op == "local_video_join":
             return context
-        if "input_stage" not in data or op in (*TEXT_IMAGE_COUNTS, "pbr_text"):
+        if "input_stage" not in data or op in (*TEXT_IMAGE_COUNTS, "pbr_text", "text_video", "multi_ref", "ref_video"):
             return context
         if data.get("input_stage") in ("none", None, "") and op in studio_models.DIRECT_OPERATIONS:
             return context
@@ -616,7 +626,7 @@ class Workspace:
         if isinstance(selected, str) and selected.startswith("recipe:"):
             raise ValueError("Run the connected upstream card first before running this card.")
         stage = next((s for s in project["stages"] if s["id"] == selected), None)
-        if op in ("video_edit", "local_last_frame"):
+        if op in ("video_edit", "video_audio", "local_last_frame"):
             if not stage or stage.get("media_type") != "video":
                 raise ValueError("Choose a completed video clip for this node.")
             context["active_video"] = stage["id"]
@@ -653,7 +663,23 @@ class Workspace:
         choices = info.get(node_name, {}).get("input", {}).get("required", {}).get("endpoint", [[]])[0]
         if endpoint not in choices:
             raise ValueError("The curated media node/endpoint is unavailable. Update the installed adapters and catalog.")
-        if operation == "video_edit":
+        if operation == "text_video":
+            return {"operation": operation, "endpoint": endpoint, "input_stage": None,
+                    "input_file": None, "settings": json.loads(provider["inputs"]["extra_arguments"]), "graph": graph,
+                    "planned_provider_jobs": 1, "planned_image_uploads": 0,
+                    "submitted": False, "estimated_cost_usd": None,
+                    "cost_status": "Not quoted; provider charges apply when Generate is pressed."}
+        if operation == "ref_video":
+            files = self._resolve_multi_image_files(project, data, max_images=4)
+            for file in files:
+                with Image.open(self.path(project["id"]) / file) as image:
+                    image.verify()
+            return {"operation": operation, "endpoint": endpoint, "input_stage": context["active_base"] or "source",
+                    "input_file": files[0], "settings": json.loads(provider["inputs"]["extra_arguments"]), "graph": graph,
+                    "planned_provider_jobs": 1, "planned_image_uploads": len(files),
+                    "submitted": False, "estimated_cost_usd": None,
+                    "cost_status": "Not quoted; provider charges apply when Generate is pressed."}
+        if operation in ("video_edit", "video_audio"):
             v_stage = self._resolve_video_stage(context, context.get("active_video") or data.get("input_stage"))
             vpath = self.path(project["id"]) / v_stage["file"]
             if not vpath.is_file():
@@ -687,6 +713,70 @@ class Workspace:
         if not stage or stage.get("operation") == "segment" or stage.get("media_type", "image") != "image":
             raise ValueError("Choose a completed image as the style reference.")
         return stage["file"]
+
+    def _resolve_multi_image_files(self, project, data, max_images=4):
+        raw_refs = []
+        if isinstance(data.get("stages"), list) and data["stages"]:
+            raw_refs.extend(data["stages"])
+        elif data.get("input_stage") not in (None, "", "none"):
+            raw_refs.append(data["input_stage"])
+        if data.get("reference_stage") not in (None, "", "none"):
+            raw_refs.append(data["reference_stage"])
+        valid_ref_files = {r["file"] for r in project.get("references", [])}
+        files = []
+        seen = set()
+        for ref in raw_refs:
+            if not ref or ref == "none":
+                continue
+            if isinstance(ref, str) and ref.startswith("recipe:"):
+                raise ValueError("Run the connected upstream card first before running this card.")
+            resolved = project.get("active_base") or "source" if ref == "selected" else ref
+            if resolved == "source":
+                fname = "source.png"
+            else:
+                stage = next((s for s in project.get("stages", []) if s["id"] == resolved), None)
+                if not stage or stage.get("operation") == "segment" or stage.get("media_type", "image") != "image":
+                    raise ValueError("Choose completed image cards as references.")
+                fname = stage["file"]
+            if fname not in seen:
+                seen.add(fname)
+                files.append(fname)
+        ref_file = data.get("reference_file")
+        if ref_file and ref_file in valid_ref_files and ref_file not in seen:
+            files.append(ref_file)
+        if not files:
+            raise ValueError("Connect or choose at least one completed image.")
+        return files[:max_images]
+
+    @staticmethod
+    def _compute_outpaint_padding(input_w, input_h, target_ratio):
+        w = max(1, int(input_w))
+        h = max(1, int(input_h))
+        ratio_map = {
+            "16:9": 16 / 9,
+            "9:16": 9 / 16,
+            "4:3": 4 / 3,
+            "3:4": 3 / 4,
+            "1:1": 1.0,
+            "21:9": 21 / 9,
+        }
+        desired = ratio_map.get(str(target_ratio or "").strip())
+        cur = w / h
+        if not desired or abs(cur - desired) / max(desired, 1e-6) < 0.02:
+            px = min(2048, max(64, round(w * 0.25)))
+            py = min(2048, max(64, round(h * 0.25)))
+            return px, px, py, py
+        if cur < desired:
+            target_w = round(h * desired)
+            extra_w = max(32, target_w - w)
+            left = min(2048, extra_w // 2)
+            right = min(2048, extra_w - left)
+            return left, right, 0, 0
+        target_h = round(w / desired)
+        extra_h = max(32, target_h - h)
+        top = min(2048, extra_h // 2)
+        bottom = min(2048, extra_h - top)
+        return 0, 0, top, bottom
 
     def _compute_crop_box(self, image_size, crop_rect):
         img_w, img_h = image_size
@@ -867,7 +957,61 @@ class Workspace:
             node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
             node(10, "PreviewAny", source=["4", 1])
             return nodes
-        if operation == "video_edit":
+        if operation == "text_video":
+            contract = studio_media.media_contract(data, self._catalog())
+            node(4, contract["node"], endpoint=contract["endpoint"],
+                 prompt=data.get("prompt", "").strip(), seed=-1,
+                 aspect_ratio=aspect_ratio, extra_arguments=json.dumps(contract["arguments"]))
+            node(9, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation == "ref_video":
+            contract = studio_media.media_contract(data, self._catalog())
+            files = self._resolve_multi_image_files(project, data, max_images=4)
+            slot_keys = (1, 6, 7, 8)
+            img_wires = {}
+            for idx, fname in enumerate(files):
+                nid = slot_keys[idx]
+                node(nid, "LoadImage", image=(directory / fname).relative_to(self.input).as_posix())
+                img_wires[f"image_{idx + 1}"] = [str(nid), 0]
+            node(4, contract["node"], endpoint=contract["endpoint"],
+                 prompt=data.get("prompt", "").strip(), seed=-1,
+                 aspect_ratio=aspect_ratio, extra_arguments=json.dumps(contract["arguments"]),
+                 **img_wires)
+            node(9, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation == "multi_ref":
+            prompt = data.get("prompt", "").strip()
+            if not prompt:
+                raise ValueError("Describe what to generate from these references.")
+            files = self._resolve_multi_image_files(project, data, max_images=4)
+            slot_keys = (1, 6, 7, 8)
+            img_wires = {}
+            first_path = directory / files[0]
+            if first_path.is_file():
+                with Image.open(first_path) as first_img:
+                    input_w, input_h = first_img.size
+            else:
+                input_w, input_h = project["width"], project["height"]
+            for idx, fname in enumerate(files):
+                nid = slot_keys[idx]
+                node(nid, "LoadImage", image=(directory / fname).relative_to(self.input).as_posix())
+                img_wires[f"image_{idx + 1}"] = [str(nid), 0]
+            target_w, target_h = (
+                ASPECT_SIZES[aspect_ratio] if aspect_ratio in ASPECT_SIZES else (input_w, input_h)
+            )
+            extra = {"output_format": "png"}
+            if data["endpoint"].startswith(("fal-ai/flux-2", "blackforestlabs/flux-3", "bytedance/seedream")):
+                extra["image_size"] = {"width": target_w, "height": target_h}
+            elif "nano-banana" in data["endpoint"]:
+                extra.update(resolution="1K", num_images=1)
+            raw_seed = data.get("seed")
+            seed = int(raw_seed) if raw_seed not in (None, "") else 421
+            node(4, "ScratchpadFalRender", endpoint=data["endpoint"], prompt=prompt,
+                 seed=seed, aspect_ratio=aspect_ratio, extra_arguments=json.dumps(extra), **img_wires)
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            node(10, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation in ("video_edit", "video_audio"):
             v_stage = self._resolve_video_stage(project, project.get("active_video") or data.get("input_stage"))
             video_rel = (directory / v_stage["file"]).relative_to(self.input).as_posix()
             contract = studio_media.media_contract(data, self._catalog())
@@ -879,15 +1023,16 @@ class Workspace:
                 video_file=video_rel,
                 extra_arguments=json.dumps(contract["arguments"]),
             )
-            ref_name = None
-            ref_file = data.get("reference_file")
-            if ref_file and ref_file in {r["file"] for r in project.get("references", [])}:
-                ref_name = ref_file
-            elif data.get("reference_stage"):
-                ref_name = self._resolve_reference_stage_file(project, data["reference_stage"])
-            if ref_name:
-                node(6, "LoadImage", image=(directory / ref_name).relative_to(self.input).as_posix())
-                render_inputs["image_1"] = ["6", 0]
+            if operation == "video_edit":
+                ref_name = None
+                ref_file = data.get("reference_file")
+                if ref_file and ref_file in {r["file"] for r in project.get("references", [])}:
+                    ref_name = ref_file
+                elif data.get("reference_stage"):
+                    ref_name = self._resolve_reference_stage_file(project, data["reference_stage"])
+                if ref_name:
+                    node(6, "LoadImage", image=(directory / ref_name).relative_to(self.input).as_posix())
+                    render_inputs["image_1"] = ["6", 0]
             node(4, contract["node"], **render_inputs)
             node(9, "PreviewAny", source=["4", 1])
             return nodes
@@ -1060,10 +1205,64 @@ class Workspace:
                      extra_arguments=json.dumps(settings))
                 image_input = ["4", 0]
             node(9, "SaveImage", images=image_input, filename_prefix=prefix)
+        elif operation == "outpaint":
+            base_path = directory / base_file
+            if base_path.is_file():
+                with Image.open(base_path) as base_img:
+                    input_w, input_h = base_img.size
+            else:
+                input_w, input_h = project["width"], project["height"]
+            target_ratio = str(data.get("aspect_ratio") or data.get("expand_mode") or "16:9").strip()
+            endpoint = data["endpoint"]
+            left, right, top, bottom = self._compute_outpaint_padding(input_w, input_h, target_ratio)
+            if endpoint == "fal-ai/flux-2-pro/outpaint":
+                extra = {"expand_left": left, "expand_right": right, "expand_top": top,
+                         "expand_bottom": bottom, "output_format": "png"}
+            elif endpoint == "fal-ai/bria/expand":
+                extra = {"canvas_size": [input_w + left + right, input_h + top + bottom],
+                         "original_image_size": [input_w, input_h],
+                         "original_image_location": [left, top]}
+            else:
+                extra = {"output_format": "png"}
+                if target_ratio in ASPECT_SIZES:
+                    extra["aspect_ratio"] = target_ratio
+            raw_seed = data.get("seed")
+            seed = int(raw_seed) if raw_seed not in (None, "") else 421
+            node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=data.get("prompt", "").strip(),
+                 image_1=["1", 0], seed=seed, aspect_ratio="auto", extra_arguments=json.dumps(extra))
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+        elif operation == "camera_angle":
+            endpoint = data["endpoint"]
+            h_angle = max(0.0, min(360.0, float(data.get("horizontal_angle", 45))))
+            max_v = 60.0 if "flux-2-lora-gallery/multiple-angles" in endpoint else 90.0
+            min_v = 0.0 if "flux-2-lora-gallery/multiple-angles" in endpoint else -30.0
+            v_angle = max(min_v, min(max_v, float(data.get("vertical_angle", 0))))
+            zoom_val = max(0.0, min(10.0, float(data.get("zoom", 5))))
+            extra = {"horizontal_angle": h_angle, "vertical_angle": v_angle,
+                     "zoom": zoom_val, "output_format": "png"}
+            raw_seed = data.get("seed")
+            seed = int(raw_seed) if raw_seed not in (None, "") else 421
+            node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=data.get("prompt", "").strip(),
+                 image_1=["1", 0], seed=seed, aspect_ratio="auto", extra_arguments=json.dumps(extra))
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+        elif operation == "relight":
+            endpoint = data["endpoint"]
+            style = str(data.get("lighting_style") or "golden_hour").strip()
+            direction = str(data.get("light_direction") or "side").strip()
+            if endpoint == "bria/fibo-edit/relight":
+                extra = {"light_type": BRIA_RELIGHT_TYPES.get(style, style),
+                         "light_direction": direction}
+            else:
+                extra = {"lighting_style": style}
+            raw_seed = data.get("seed")
+            seed = int(raw_seed) if raw_seed not in (None, "") else 421
+            node(4, "ScratchpadFalRender", endpoint=endpoint, prompt=data.get("prompt", "").strip(),
+                 image_1=["1", 0], seed=seed, aspect_ratio="auto", extra_arguments=json.dumps(extra))
+            node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
         else:
             raise ValueError("Unknown operation.")
         # Preserve the provider result, including error strings, for inspection before acceptance.
-        if operation in (*RENDER_OPERATIONS, "segment", "edit", "remove", "background", "upscale"):
+        if operation in (*RENDER_OPERATIONS, "outpaint", "camera_angle", "relight", "segment", "edit", "remove", "background", "upscale"):
             node(10, "PreviewAny", source=["4", 2 if operation == "segment" else 1])
         return nodes
 
@@ -1106,7 +1305,9 @@ class Workspace:
 
     def run_reviewed(self, project, data):
         fields = ("operation", "endpoint", "prompt", "prompt_source", "seed", "stage", "stages", "input_stage",
-                  "reference_file", "reference_stage", "crop_rect", "frame_position", "recipe_id", "provider", "model", "system_role", "aspect_ratio",
+                  "reference_file", "reference_stage", "crop_rect", "frame_position", "frame_time",
+                  "horizontal_angle", "vertical_angle", "zoom", "lighting_style", "light_direction", "expand_mode",
+                  "recipe_id", "provider", "model", "system_role", "aspect_ratio",
                   "low_threshold", "high_threshold", "upscale_model", "scale", "upscale_method", "width", "height")
         request = {field: data[field] for field in fields if field in data}
         token = data.get("quote_token")
@@ -1265,7 +1466,9 @@ class Workspace:
             return project
         if operation not in studio_cost.LOCAL_OPERATIONS and operation not in studio_models.DIRECT_OPERATIONS:
             role = "image-segmentation" if operation == "segment" else "image-upscale" if operation == "upscale" else None
-            category = {"video": "image-to-video", "video_edit": "video-to-video", "mesh": "image-to-3d", "pbr_text": "text-to-image",
+            category = {"video": "image-to-video", "ref_video": "image-to-video",
+                        "text_video": "text-to-video", "video_edit": "video-to-video",
+                        "video_audio": "video-to-audio", "mesh": "image-to-3d", "pbr_text": "text-to-image",
                         **dict.fromkeys(TEXT_IMAGE_COUNTS, "text-to-image")}.get(operation, "image-to-image")
             allowed = catalog["roles"][role] if role else catalog["categories"][category]
             if endpoint not in allowed and endpoint not in studio_models.MODELS.get(operation, {}):
@@ -1274,7 +1477,7 @@ class Workspace:
         context = self.run_context(project, data)
         graph = self.graph(context, data, run_id)
         has_image_input = bool(data.get("input_stage") and data.get("input_stage") != "none")
-        if operation == "video_edit":
+        if operation in ("video_edit", "video_audio"):
             v_stage = self._resolve_video_stage(project, context.get("active_video") or data.get("input_stage"))
             snapshot_base_file = v_stage.get("preview_file") or "source.png"
             snapshot_base_stage = v_stage["id"]
@@ -1286,10 +1489,13 @@ class Workspace:
                     "base_stage": snapshot_base_stage,
                     "recipe_id": data.get("recipe_id"),
                     "mask": context["mask"], "graph": graph, "created": datetime.now(timezone.utc).isoformat()}
-        if operation in (*TEXT_IMAGE_COUNTS, "pbr_text") or (operation in studio_models.DIRECT_OPERATIONS and not has_image_input):
+        if operation in (*TEXT_IMAGE_COUNTS, "pbr_text", "text_video") or (operation in studio_models.DIRECT_OPERATIONS and not has_image_input):
             snapshot.update(base_file=None, base_stage=None, mask=None)
-        if operation in studio_media.MEDIA_RECIPES or operation in (*TEXT_IMAGE_COUNTS, "pbr_text") or operation == "sketch_render":
-            planned_uploads = int(operation not in (*TEXT_IMAGE_COUNTS, "pbr_text"))
+        if operation in studio_media.MEDIA_RECIPES or operation in (*TEXT_IMAGE_COUNTS, "pbr_text") or operation in ("sketch_render", "multi_ref"):
+            if operation in ("multi_ref", "ref_video"):
+                planned_uploads = sum(1 for k in ("image_1", "image_2", "image_3", "image_4") if k in graph["4"]["inputs"])
+            else:
+                planned_uploads = int(operation not in (*TEXT_IMAGE_COUNTS, "pbr_text", "text_video"))
             if operation == "sketch_render" and "image_2" in graph["4"]["inputs"]:
                 planned_uploads += 1
             snapshot["usage"] = {"planned_provider_jobs": 1, "planned_image_uploads": planned_uploads,

@@ -184,12 +184,15 @@ window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, 
   const specs = isTextLink
     ? [
         { label: "Generate Image", id: "text-image", op: "text_image", dot: "dot-visualize" },
+        { label: "Image from Refs", id: "multi-ref", op: "multi_ref", dot: "dot-visualize" },
+        { label: "Text to Video", id: "text-video", op: "text_video", dot: "dot-media" },
         { label: "Sketch to Render", id: "sketch-render", op: "sketch_render", dot: "dot-visualize" },
         { label: "Image Edit", id: "image-edit", op: "render", dot: "dot-edit" },
         { label: "Muse Video 2 (Audio)", op: "video", endpoint: "meta/muse-video-2/image-to-video", dot: "dot-media" },
       ]
     : isVideoLink
       ? [
+          { label: "Add Sound / Foley", id: "video-audio", op: "video_audio", dot: "dot-media" },
           { label: "Extend / Edit Video", id: "video-edit", op: "video_edit", dot: "dot-media" },
           { label: "Extract Last Frame (Free)", id: "last-frame", op: "local_last_frame", dot: "dot-free" },
           { label: "Join Video Clips (Free)", id: "video-join", op: "local_video_join", dot: "dot-free" },
@@ -197,16 +200,18 @@ window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, 
           { label: "Kling O3 Edit Video", id: "video-edit", op: "video_edit", endpoint: "fal-ai/kling-video/o3/pro/video-to-video/edit", dot: "dot-media" },
         ]
       : [
-        { label: "Image", id: "image-node", op: "image_node", dot: "dot-media-node" },
-        { label: "Shared Prompt", id: "prompt-node", op: "prompt_node", dot: "dot-think" },
-        { label: "Sketch to Render", op: "sketch_render", dot: "dot-visualize" },
+        { label: "Image from Refs", id: "multi-ref", op: "multi_ref", dot: "dot-visualize" },
         { label: "Image Edit", id: "image-edit", op: "render", dot: "dot-edit" },
+        { label: "Change Angle", id: "camera-angle", op: "camera_angle", dot: "dot-visualize" },
+        { label: "Expand / Outpaint", id: "outpaint", op: "outpaint", dot: "dot-edit" },
+        { label: "Relight", id: "relight", op: "relight", dot: "dot-edit" },
+        { label: "Sketch to Render", op: "sketch_render", dot: "dot-visualize" },
         { label: "Muse Video 2 (Audio)", op: "video", endpoint: "meta/muse-video-2/image-to-video", dot: "dot-media" },
+        { label: "Ref to Video", id: "ref-video", op: "ref_video", dot: "dot-media" },
+        { label: "Text to Video", id: "text-video", op: "text_video", dot: "dot-media" },
         { label: "Image to 3D", op: "mesh", dot: "dot-media" },
         { label: "Crop / Detail", id: "crop-node", op: "local_crop", dot: "dot-free" },
         { label: "Wipe Compare", id: "wipe-compare", op: "wipe_compare", dot: "dot-free" },
-        { label: "Note", id: "sticky-note", op: "sticky_note", dot: "dot-organize" },
-        { label: "Section Frame", id: "section-frame", op: "section_frame", dot: "dot-organize" },
       ];
 
   menu.replaceChildren();
@@ -602,6 +607,20 @@ function finishWireDrag(event) {
           targetRecipe.reference_source = resolved.ref;
           if (typeof showStatus === "function") {
             showStatus(targetDef.reference_label === "END" ? "Wired as End Frame." : "Wired as Style Reference.");
+          }
+        } else if (targetDef?.multi_inputs) {
+          const maxRefs = Number(targetDef.multi_inputs) || 4;
+          const list = Array.isArray(targetRecipe.inputs) ? [...targetRecipe.inputs] : [];
+          if (!list.includes(resolved.ref)) {
+            const emptyIdx = list.findIndex((v) => !v);
+            if (emptyIdx >= 0) list[emptyIdx] = resolved.ref;
+            else if (list.length < maxRefs) list.push(resolved.ref);
+            else list[list.length - 1] = resolved.ref;
+          }
+          targetRecipe.inputs = list.slice(0, maxRefs);
+          const count = targetRecipe.inputs.filter(Boolean).length;
+          if (typeof showStatus === "function") {
+            showStatus(`Wired Reference ${count}/${maxRefs}.`);
           }
         } else if (targetDef?.operation === "compare") {
           const list = Array.isArray(targetRecipe.inputs) ? [...targetRecipe.inputs] : ["source", "source"];

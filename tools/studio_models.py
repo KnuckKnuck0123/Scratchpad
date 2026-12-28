@@ -105,6 +105,48 @@ VIDEO_EDIT = {
     "blackforestlabs/flux-video-upscale": "FLUX Video Upscale",
     "clarityai/crystal-video-upscaler": "Crystal Video Upscaler",
 }
+MULTI_REF_MODELS = {
+    FLUX_31_EDIT: "FLUX 3.1 Multi-Ref",
+    FLUX_31_FAST_EDIT: "FLUX 3.1 Fast Multi-Ref",
+    FLUX_3_EDIT: "FLUX 3 Multi-Ref",
+    "google/nano-banana-3/edit": "Nano Banana 3",
+    "fal-ai/nano-banana-2/edit": "Nano Banana 2",
+    SEEDREAM_55_EDIT: "Seedream 5.5 Multi-Ref",
+    SEEDREAM_5_PRO_EDIT: "Seedream 5.0 Pro",
+    "fal-ai/flux-2-pro/edit": "FLUX.2 Pro",
+    QWEN_3_EDIT: "Qwen Image 3",
+}
+OUTPAINT_MODELS = {
+    "fal-ai/flux-2-pro/outpaint": "FLUX 2 Pro Outpaint",
+    "bria/fibo-edit-1.5/expand": "Bria Expand 1.5",
+    "fal-ai/bria/expand": "Bria Expand",
+    "fal-ai/image-apps-v2/outpaint": "Image Outpaint",
+}
+CAMERA_ANGLE_MODELS = {
+    "fal-ai/qwen-image-edit-2511-multiple-angles": "Qwen Multi-Angle",
+    "fal-ai/flux-2-lora-gallery/multiple-angles": "FLUX 2 Multi-Angle",
+}
+RELIGHT_MODELS = {
+    "fal-ai/image-apps-v2/relighting": "Image Relighting",
+    "bria/fibo-edit/relight": "Bria Fibo Relight",
+}
+TEXT_VIDEO_MODELS = {
+    "blackforestlabs/flux-3.1/fast/text-to-video": "FLUX 3.1 Fast Video",
+    "blackforestlabs/flux-3.1/text-to-video": "FLUX 3.1 Video",
+    "blackforestlabs/flux-3-max/text-to-video": "FLUX 3 Max Video",
+    "alibaba/wan-3.0-prime/text-to-video": "Wan 3.0 Prime",
+    "alibaba/happy-wan/text-to-video": "HappyWan Video",
+}
+REF_VIDEO_MODELS = {
+    "blackforestlabs/flux-3.1/reference-to-video": "FLUX 3.1 Ref Video",
+    "blackforestlabs/flux-3.1/fast/reference-to-video": "FLUX 3.1 Fast Ref Video",
+    "bytedance/seedance-2.5/reference-to-video": "Seedance 2.5 Ref Video",
+    "bytedance/seedance-2.5/flash/reference-to-video": "Seedance 2.5 Flash Ref Video",
+    "alibaba/happy-wan/reference-to-video": "HappyWan Ref Video",
+}
+VIDEO_AUDIO_MODELS = {
+    "fal-ai/kling-video/video-to-audio": "Kling Video-to-Audio",
+}
 
 LLM_MODELS = {
     "gemini-2.5-flash": "Gemini 2.5 Flash (Fast)",
@@ -131,6 +173,13 @@ OPERATION_CATEGORY = {
     "detect": "image-to-image",
     "pbr_text": "text-to-image",
     "pbr_extract": "image-to-image",
+    "multi_ref": "image-to-image",
+    "outpaint": "image-to-image",
+    "camera_angle": "image-to-image",
+    "relight": "image-to-image",
+    "text_video": "text-to-video",
+    "ref_video": "image-to-video",
+    "video_audio": "video-to-audio",
     "video": "image-to-video",
     "video_edit": "video-to-video",
     "mesh": "image-to-3d",
@@ -151,6 +200,13 @@ MODELS = {
     "detect": DETECT_MODELS,
     "pbr_text": PBR_TEXT_MODELS,
     "pbr_extract": PBR_EXTRACT_MODELS,
+    "multi_ref": MULTI_REF_MODELS,
+    "outpaint": OUTPAINT_MODELS,
+    "camera_angle": CAMERA_ANGLE_MODELS,
+    "relight": RELIGHT_MODELS,
+    "text_video": TEXT_VIDEO_MODELS,
+    "ref_video": REF_VIDEO_MODELS,
+    "video_audio": VIDEO_AUDIO_MODELS,
     "video": {
         "bytedance/seedance-2.5/us/image-to-video": "Seedance 2.5 US",
         MUSE_VIDEO_2: "Muse Video 2 (Audio)",

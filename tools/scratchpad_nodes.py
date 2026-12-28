@@ -32,8 +32,12 @@ IMAGE_OPERATIONS = (
     "detect",
     "pbr_text",
     "pbr_extract",
+    "multi_ref",
+    "outpaint",
+    "camera_angle",
+    "relight",
 )
-INFERENCE_OPERATIONS = (*IMAGE_OPERATIONS, "video", "video_edit", "mesh")
+INFERENCE_OPERATIONS = (*IMAGE_OPERATIONS, "video", "video_edit", "text_video", "ref_video", "video_audio", "mesh")
 MULTI_IMAGE = {
     "fal-ai/flux-2-pro/edit",
     "google/nano-banana-3/edit",
@@ -44,6 +48,8 @@ MULTI_IMAGE = {
     "bytedance/seedream/v5.5/edit",
     "bytedance/seedream/v5/pro/edit",
     "alibaba/qwen-image-3/edit",
+    "fal-ai/qwen-image-edit-2511-multiple-angles",
+    "fal-ai/flux-2-lora-gallery/multiple-angles",
 }
 CATALOG_PATH = Path(__file__).resolve().parents[1] / "catalog/fal_endpoint_catalog.json"
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
@@ -106,7 +112,7 @@ def _all_catalog_endpoints():
     if CATALOG_PATH.is_file():
         try:
             catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-            for cat in ("text-to-image", "image-to-image", "image-to-video", "video-to-video", "image-to-3d"):
+            for cat in ("text-to-image", "image-to-image", "text-to-video", "image-to-video", "video-to-video", "video-to-audio", "image-to-3d"):
                 endpoints.update(catalog.get("categories", {}).get(cat, ()))
         except (OSError, ValueError):
             pass
@@ -261,6 +267,7 @@ def node_classes(credentials, providers=None):
             return {"required": {"endpoint": (endpoints,), "prompt": ("STRING", {"multiline": True}),
                                  "extra_arguments": ("STRING", {"default": "{}"})},
                     "optional": {"image_1": ("IMAGE",), "image_2": ("IMAGE",),
+                                 "image_3": ("IMAGE",), "image_4": ("IMAGE",),
                                  "seed": ("INT", {"default": -1, "min": -1, "max": 2147483647}),
                                  "aspect_ratio": ("STRING", {"default": "auto"}),
                                  "video_file": ("STRING", {"default": ""})}}
@@ -269,7 +276,7 @@ def node_classes(credentials, providers=None):
         def IS_CHANGED(cls, **inputs):
             return float("nan")
 
-        def render(self, endpoint, prompt, extra_arguments, image_1=None, image_2=None, seed=-1, aspect_ratio="auto", video_file=""):
+        def render(self, endpoint, prompt, extra_arguments, image_1=None, image_2=None, image_3=None, image_4=None, seed=-1, aspect_ratio="auto", video_file=""):
             client = bound_client()
             arguments = json.loads(extra_arguments)
             if prompt.strip():
@@ -294,11 +301,10 @@ def node_classes(credentials, providers=None):
                     arguments["video_url"] = client.upload(vpath.read_bytes(), "video/mp4", file_name="scratchpad-input.mp4")
                 except Exception:
                     raise RuntimeError("Scratchpad could not upload the input video to Fal.") from None
-            if image_1 is not None:
+            imgs = [img for img in (image_1, image_2, image_3, image_4) if img is not None]
+            if imgs:
                 try:
-                    uploaded_urls = [upload(client, image_1)]
-                    if image_2 is not None:
-                        uploaded_urls.append(upload(client, image_2))
+                    uploaded_urls = [upload(client, img) for img in imgs]
                     arguments.update(map_uploaded_images(endpoint, uploaded_urls))
                 except Exception:
                     raise RuntimeError("Scratchpad could not upload an input image to Fal.") from None
@@ -308,9 +314,17 @@ def node_classes(credentials, providers=None):
                     arguments["text_input"] = text_input
             elif endpoint == "fal-ai/florence-2-large/object-detection":
                 arguments.pop("prompt", None)
+            elif endpoint == "fal-ai/kling-video/video-to-audio":
+                sfx_prompt = str(arguments.pop("prompt", "") or "").strip()
+                if sfx_prompt:
+                    arguments["sound_effect_prompt"] = sfx_prompt[:200]
+            elif endpoint == "bria/fibo-edit/relight":
+                arguments.pop("prompt", None)
+            elif endpoint == "fal-ai/image-apps-v2/relighting" and "lighting_style" in arguments:
+                arguments.pop("prompt", None)
             result = provider_result(client, endpoint, arguments)
             asset = result.get("video") or result.get("model_glb") or (result.get("model_urls") or {}).get("glb")
-            if asset or endpoint in MODELS["video"] or endpoint in MODELS["video_edit"] or endpoint in MODELS["mesh"]:
+            if asset or any(endpoint in MODELS.get(op, {}) for op in ("video", "video_edit", "text_video", "ref_video", "video_audio", "mesh")):
                 url = result_url({"text": [(asset or {}).get("url")]})
                 return torch.zeros((1, 1, 1, 3)), url
             results_obj = result.get("results")

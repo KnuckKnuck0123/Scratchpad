@@ -445,13 +445,24 @@ function buildRecipeRequest(item, definition) {
       req.frame_time = Number(item.frame_time);
     }
   }
-  if (["text_image", "text_image_four", "sketch_render", "render", "edit", "remove"].includes(definition.operation)) {
+  if (["text_image", "text_image_four", "sketch_render", "render", "edit", "remove", "multi_ref", "outpaint", "text_video", "ref_video"].includes(definition.operation)) {
     if (item.aspect_ratio && item.aspect_ratio !== "auto") {
       req.aspect_ratio = item.aspect_ratio;
+    } else if (definition.operation === "outpaint") {
+      req.aspect_ratio = "16:9";
     }
     if (item.seed !== undefined && item.seed !== "" && item.seed !== null && Number.isFinite(Number(item.seed))) {
       req.seed = Math.max(0, Math.floor(Number(item.seed)));
     }
+  }
+  if (definition.operation === "camera_angle") {
+    req.horizontal_angle = Number.isFinite(Number(item.horizontal_angle)) ? Number(item.horizontal_angle) : 45;
+    req.vertical_angle = Number.isFinite(Number(item.vertical_angle)) ? Number(item.vertical_angle) : 0;
+    req.zoom = Number.isFinite(Number(item.zoom)) ? Number(item.zoom) : 5;
+  }
+  if (definition.operation === "relight") {
+    req.lighting_style = item.lighting_style || "golden_hour";
+    req.light_direction = item.light_direction || "side";
   }
   if (definition.operation === "llm_partner") {
     req.provider = item.provider || "gemini";
@@ -486,6 +497,21 @@ async function addRecipe(definition, inputStage = null, customPosition = null) {
     endpoint: definition.endpoint,
     position: pos,
   };
+  if (definition.multi_inputs) {
+    item.inputs = inputStage && !isTextInput ? [inputStage.id] : [];
+  }
+  if (definition.operation === "camera_angle") {
+    item.horizontal_angle = 45;
+    item.vertical_angle = 0;
+    item.zoom = 5;
+  }
+  if (definition.operation === "outpaint") {
+    item.aspect_ratio = "16:9";
+  }
+  if (definition.operation === "relight") {
+    item.lighting_style = "golden_hour";
+    item.light_direction = "side";
+  }
   if (definition.operation === "local_crop") {
     item.crop_rect = { x: 0.15, y: 0.15, w: 0.7, h: 0.7 };
   }
@@ -641,16 +667,21 @@ function renderInspector() {
   const inputSection = element("div", undefined, "inspector-section");
   const isVideoInput = !!definition.video_input;
   const isVideoJoin = definition.operation === "local_video_join";
+  const isMultiRef = !!definition.multi_inputs;
   const selected = recipeInputs(item, definition);
   const joinSlotCount = isVideoJoin
     ? Math.max(2, Math.min(6, selected.every(Boolean) && selected.length < 6 ? selected.length + 1 : selected.length))
-    : 1;
-  const count = definition.text_only ? 0 : definition.operation === "compare" ? 4 : isVideoJoin ? joinSlotCount : 1;
+    : isMultiRef
+      ? Math.max(2, Math.min(definition.multi_inputs, selected.filter(Boolean).length + 1))
+      : 1;
+  const count = definition.text_only ? 0 : definition.operation === "compare" ? 4 : (isVideoJoin || isMultiRef) ? joinSlotCount : 1;
   const emptyLabel = definition.operation === "llm_partner"
     ? "None (text only)"
     : isVideoInput
       ? "None (wire or pick video clip)"
-      : isOptional ? "None (text to image)" : "None (disconnected)";
+      : isMultiRef
+        ? "None (optional reference)"
+        : isOptional ? "None (text to image)" : "None (disconnected)";
   if (count > 0) {
     const fields = [];
     for (let index = 0; index < count; index++) {
@@ -658,21 +689,23 @@ function renderInspector() {
         ? "Video clip " + (index + 1) + (index < 2 ? "" : " (optional)")
         : isVideoInput
           ? "Input video"
-          : count > 1
-            ? "Input image " + (index + 1)
-            : (isOptional ? "Input image (optional)" : "Input image");
+          : isMultiRef
+            ? "Reference " + (index + 1) + (index === 0 ? "" : " (optional)")
+            : count > 1
+              ? "Input image " + (index + 1)
+              : (isOptional ? "Input image (optional)" : "Input image");
       const lbl = element("label", lblText);
       const sel = element("select");
       if (isVideoInput) {
         videoChoices(sel, selected[index] || "", index >= 2 || isOptional || isVideoJoin, emptyLabel);
       } else {
-        imageChoices(sel, selected[index] || "", index >= 2 || isOptional, allowsLarge(definition), !!definition.media_type && !isTextMedia, emptyLabel);
+        imageChoices(sel, selected[index] || "", (isMultiRef && index > 0) || index >= 2 || isOptional, allowsLarge(definition), !!definition.media_type && !isTextMedia, emptyLabel);
       }
       sel.onchange = () => {
         if (count > 1) item.inputs = fields.map(f => f.value);
         else item.input = sel.value;
         renderRecipeCards();
-        if (isVideoJoin) renderInspector();
+        if (isVideoJoin || isMultiRef) renderInspector();
         saveSoon();
         arrange();
       };
@@ -755,18 +788,63 @@ function renderInspector() {
     host.append(promptSection);
   }
 
+  // Camera Angle, Outpaint & Relight parameter controls in Inspector
+  if (definition.operation === "camera_angle") {
+    const camSection = element("div", undefined, "inspector-section");
+    camSection.append(element("p", "Camera orbit", "inspector-label-sm"));
+    const makeRange = (labelText, key, min, max, step, unit, defVal) => {
+      const wrap = element("label");
+      const head = element("span", `${labelText}: ${Number(item[key] ?? defVal)}${unit}`);
+      const inp = element("input");
+      inp.type = "range"; inp.min = String(min); inp.max = String(max); inp.step = String(step);
+      inp.value = String(item[key] ?? defVal);
+      inp.oninput = () => {
+        item[key] = Number(inp.value);
+        head.textContent = `${labelText}: ${item[key]}${unit}`;
+        saveSoon();
+      };
+      wrap.append(head, inp);
+      return wrap;
+    };
+    camSection.append(
+      makeRange("Horizontal orbit", "horizontal_angle", 0, 360, 15, "°", 45),
+      makeRange("Vertical tilt", "vertical_angle", -30, 90, 5, "°", 0),
+      makeRange("Zoom", "zoom", 0, 10, 1, "", 5),
+    );
+    host.append(camSection);
+  }
+  if (definition.operation === "relight") {
+    const relightSection = element("div", undefined, "inspector-section");
+    const dirLabel = element("label", "Light direction");
+    const dirSel = element("select");
+    for (const [val, textLabel] of [["side", "Side"], ["front", "Front"], ["top-down", "Top-down"], ["bottom", "Bottom"]]) {
+      dirSel.add(new Option(textLabel, val));
+    }
+    dirSel.value = item.light_direction || "side";
+    dirSel.onchange = () => { item.light_direction = dirSel.value; saveSoon(); };
+    dirLabel.append(dirSel);
+    relightSection.append(dirLabel);
+    host.append(relightSection);
+  }
+
   // Aspect ratio & seed controls
-  if (["text_image", "text_image_four", "sketch_render", "render", "edit", "remove"].includes(definition.operation)) {
+  if (["text_image", "text_image_four", "sketch_render", "render", "edit", "remove", "multi_ref", "outpaint", "text_video", "ref_video"].includes(definition.operation)) {
     const genSection = element("div", undefined, "inspector-section");
-    genSection.append(element("p", "Aspect ratio", "inspector-label-sm"));
+    genSection.append(element("p", definition.operation === "outpaint" ? "Target aspect / framing" : "Aspect ratio", "inspector-label-sm"));
     const ratioChips = element("div", undefined, "preset-chips");
-    const currentRatio = item.aspect_ratio || "auto";
-    for (const ratio of ["auto", "16:9", "4:3", "1:1", "3:4", "9:16"]) {
-      const chip = element("button", ratio === "auto" ? "Auto" : ratio, "preset-chip");
+    const currentRatio = item.aspect_ratio || (definition.operation === "outpaint" ? "16:9" : "auto");
+    const ratios = definition.operation === "outpaint"
+      ? ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9", "zoom-out"]
+      : ["text_video", "ref_video"].includes(definition.operation)
+        ? ["auto", "16:9", "9:16", "4:3", "1:1", "21:9"]
+        : ["auto", "16:9", "4:3", "1:1", "3:4", "9:16"];
+    for (const ratio of ratios) {
+      const chip = element("button", ratio === "auto" ? "Auto" : ratio === "zoom-out" ? "Zoom Out" : ratio, "preset-chip");
       chip.type = "button";
       chip.classList.toggle("active", currentRatio === ratio);
       chip.onclick = () => {
         item.aspect_ratio = ratio;
+        renderRecipeCards();
         renderInspector();
         saveSoon();
       };
@@ -828,9 +906,12 @@ function renderInspector() {
     const nextGrid = element("div", undefined, "next-step-grid");
     const nextSpecs = [
       { label: "Image Edit", id: "image-edit", op: "render", icon: "edit" },
+      { label: "From Refs", id: "multi-ref", op: "multi_ref", icon: "layers" },
+      { label: "Change Angle", id: "camera-angle", op: "camera_angle", icon: "box" },
+      { label: "Expand", id: "outpaint", op: "outpaint", icon: "maximize2" },
+      { label: "Relight", id: "relight", op: "relight", icon: "sparkles" },
       { label: "Masked Edit", op: "edit", icon: "mask" },
       { label: "Depth", op: "depth", icon: "layers" },
-      { label: "Material ID", op: "material_id", icon: "mask" },
       { label: "Video", op: "video", icon: "video" },
       { label: "3D Mesh", op: "mesh", icon: "box" },
       { label: "Upscale 2×", op: "upscale", icon: "sparkles" },
@@ -1404,6 +1485,10 @@ function makeRecipeCard(item, definition) {
     } else {
       const hint = inlineCostHint(item, definition);
       if (hint) text = "Generate · " + hint;
+      else if (op === "video_audio") text = "Add Sound";
+      else if (op === "camera_angle") text = "Render Angle";
+      else if (op === "outpaint") text = "Expand";
+      else if (op === "relight") text = "Relight";
     }
     setButtonContent(runButton, isCropNode ? "crop" : "sparkles", text, 13);
   }
@@ -1543,6 +1628,77 @@ function makeRecipeCard(item, definition) {
   if (op === "local_video_join") {
     videoJoinPill = element("div", "Wire 2–6 video clips · 0 connected", "video-join-pill");
     body.insertBefore(videoJoinPill, actions);
+  }
+  let multiRefPill = null;
+  if (definition.multi_inputs) {
+    multiRefPill = element("div", `Wire 1–${definition.multi_inputs} reference images · 0 connected`, "video-join-pill");
+    body.insertBefore(multiRefPill, actions);
+  }
+  let anglePresetBtns = null;
+  if (op === "camera_angle") {
+    const row = element("div", undefined, "card-preset-row");
+    anglePresetBtns = {};
+    const specs = [
+      ["3/4 R", 45, 0],
+      ["Side", 90, 0],
+      ["Back", 180, 0],
+      ["3/4 L", 315, 0],
+      ["High", 45, 30],
+      ["Low", 0, -20],
+      ["Top", 0, 75],
+    ];
+    for (const [label, h, v] of specs) {
+      const btn = element("button", label, "preset-chip card-preset-btn");
+      btn.type = "button";
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        item.horizontal_angle = h;
+        item.vertical_angle = v;
+        renderRecipeCards();
+        if (inspectedRecipeId === item.id) renderInspector();
+        saveSoon();
+      };
+      anglePresetBtns[label] = { btn, h, v };
+      row.append(btn);
+    }
+    body.insertBefore(row, actions);
+  }
+  let outpaintPresetBtns = null;
+  if (op === "outpaint") {
+    const row = element("div", undefined, "card-preset-row");
+    outpaintPresetBtns = {};
+    for (const [val, label] of [["16:9", "16:9"], ["9:16", "9:16"], ["4:3", "4:3"], ["3:4", "3:4"], ["1:1", "1:1"], ["21:9", "21:9"], ["zoom-out", "Zoom Out"]]) {
+      const btn = element("button", label, "preset-chip card-preset-btn");
+      btn.type = "button";
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        item.aspect_ratio = val;
+        renderRecipeCards();
+        if (inspectedRecipeId === item.id) renderInspector();
+        saveSoon();
+      };
+      outpaintPresetBtns[val] = btn;
+      row.append(btn);
+    }
+    body.insertBefore(row, actions);
+  }
+  let relightPresetBtns = null;
+  if (op === "relight") {
+    const row = element("div", undefined, "card-preset-row");
+    relightPresetBtns = {};
+    for (const [val, label] of [["golden_hour", "Golden Hour"], ["blue_hour", "Blue Hour"], ["soft", "Soft"], ["studio", "Studio"], ["dramatic", "Dramatic"], ["neon", "Neon"]]) {
+      const btn = element("button", label, "preset-chip card-preset-btn");
+      btn.type = "button";
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        item.lighting_style = val;
+        renderRecipeCards();
+        saveSoon();
+      };
+      relightPresetBtns[val] = btn;
+      row.append(btn);
+    }
+    body.insertBefore(row, actions);
   }
   const status = element("p", undefined, "card-status-line");
   body.insertBefore(variants, actions);
@@ -1941,7 +2097,7 @@ function makeRecipeCard(item, definition) {
     cropStage, cropImg, cropBox, wipeStage, wipeBeforeImg, wipeAfterImg, wipeDivider,
     inlineMeshStage, inlineMeshBtn, titleSpan,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
-    framePosBtns, frameTimeChip, videoJoinPill,
+    framePosBtns, frameTimeChip, videoJoinPill, multiRefPill, anglePresetBtns, outpaintPresetBtns, relightPresetBtns,
     sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
     inspectMesh, inspectBtn, duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickMarkupBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
   });
@@ -2033,6 +2189,29 @@ function renderRecipeCards() {
       const connectedCount = selected.filter((v) => v && v !== "none").length;
       parts.videoJoinPill.textContent = "Wire 2–6 video clips · " + connectedCount + " connected";
     }
+    if (parts.multiRefPill) {
+      const connectedCount = selected.filter((v) => v && v !== "none").length;
+      parts.multiRefPill.textContent = `Wire 1–${definition.multi_inputs} reference images · ${connectedCount} connected`;
+    }
+    if (parts.anglePresetBtns) {
+      const ch = Number(item.horizontal_angle ?? 45);
+      const cv = Number(item.vertical_angle ?? 0);
+      for (const { btn, h, v } of Object.values(parts.anglePresetBtns)) {
+        btn.classList.toggle("active", ch === h && cv === v);
+      }
+    }
+    if (parts.outpaintPresetBtns) {
+      const ar = item.aspect_ratio || "16:9";
+      for (const [val, btn] of Object.entries(parts.outpaintPresetBtns)) {
+        btn.classList.toggle("active", ar === val);
+      }
+    }
+    if (parts.relightPresetBtns) {
+      const st = item.lighting_style || "golden_hour";
+      for (const [val, btn] of Object.entries(parts.relightPresetBtns)) {
+        btn.classList.toggle("active", st === val);
+      }
+    }
     if (parts.providerSelect) parts.providerSelect.value = item.provider || "gemini";
     if (parts.roleSelect && item.system_role) parts.roleSelect.value = item.system_role;
     if (parts.prompt && document.activeElement !== parts.prompt) parts.prompt.value = item.prompt || "";
@@ -2096,7 +2275,7 @@ function renderRecipeCards() {
       parts.quickExpandBtn.hidden = !canExpand;
     }
     if (parts.quickDownloadBtn) {
-      const canDl = !!(stage && stage.file && !definition.text_only);
+      const canDl = !!(stage && stage.file && (!definition.text_only || definition.media_type === "video"));
       parts.quickDownloadBtn.hidden = !canDl;
       if (canDl) {
         parts.quickDownloadBtn.href = media(stage.file);
@@ -2105,7 +2284,7 @@ function renderRecipeCards() {
     }
     const isTextMedia = definition.media_type === "text";
     const isPbr = ["pbr_text", "pbr_extract"].includes(definition.operation);
-    const batch = (definition.text_only || isPbr) ? latestBatch(item) : [];
+    const batch = ((definition.text_only && !definition.media_type) || isPbr) ? latestBatch(item) : [];
     if (parts.downloadPbrBtn) {
       const hasPbr = isPbr && batch.length > 0;
       parts.downloadPbrBtn.hidden = !hasPbr;
@@ -2113,8 +2292,8 @@ function renderRecipeCards() {
         parts.downloadPbrBtn.href = "/edit-workspace/pbr-pack?id=" + encodeURIComponent(project.id) + "&recipe=" + encodeURIComponent(item.id) + (batch[0]?.batch_id ? "&batch=" + encodeURIComponent(batch[0].batch_id) : "");
       }
     }
-    const hasVariations = (definition.text_only && batch.length > 0) || (isPbr && batch.length > 1);
-    if (definition.text_only || isPbr) renderVariations(parts.variants, hasVariations ? batch : []);
+    const hasVariations = (definition.text_only && !definition.media_type && batch.length > 0) || (isPbr && batch.length > 1);
+    if ((definition.text_only && !definition.media_type) || isPbr) renderVariations(parts.variants, hasVariations ? batch : []);
     if (parts.quickMarkupBtn) {
       const canMarkup = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only && !parts.cropStage && !parts.wipeStage && !parts.sketch && !hasVariations && op !== "mesh");
       parts.quickMarkupBtn.hidden = !canMarkup;
@@ -2138,7 +2317,7 @@ function renderRecipeCards() {
         parts.renderedSketch.src = media(stage.file);
       }
       beforeStage = sourceStage || { id: "source", file: "source.png", width: project.width, height: project.height, operation: "source" };
-    } else if (stage && ["edit", "remove", "background", "cutout", "render", "upscale", "local_upscale", "local_canny", "gemini_render"].includes(definition.operation)) {
+    } else if (stage && ["edit", "remove", "background", "cutout", "render", "multi_ref", "outpaint", "camera_angle", "relight", "upscale", "local_upscale", "local_canny", "gemini_render"].includes(definition.operation)) {
       const beforeRef = stage.base_stage || resolveInputStageRef(selected[0]);
       if (beforeRef && beforeRef !== stage.id) {
         beforeStage = project.stages.find(saved => saved.id === beforeRef) ||
@@ -2148,7 +2327,7 @@ function renderRecipeCards() {
     parts.activeStage = stage && (stage.media_type || "image") === "image" ? stage : null;
     parts.beforeStage = beforeStage;
 
-    const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && (!!stage || (!!definition.media_type && !definition.video_input)) && stage?.media_type !== "video";
+    const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && (!!stage || (!!definition.media_type && !definition.video_input && !definition.text_only)) && stage?.media_type !== "video";
     parts.image.hidden = !showImage || (op === "mesh" && inlineMeshViewers.has(item.id));
     if (parts.dropZone) parts.dropZone.hidden = !!(op === "image_node" && stage);
     if (parts.inlineMeshBtn) parts.inlineMeshBtn.hidden = !(op === "mesh" && stage?.media_type === "mesh" && !inlineMeshViewers.has(item.id));

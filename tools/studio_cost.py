@@ -69,6 +69,16 @@ def estimate(graph, input_dir):
         basis = f"{seconds}s at Fal's Muse Video 2 list rate ($0.08/s, 720p with native audio)."
     elif endpoint in (FLUX_3_MAX_KEYFRAMES, FLUX_3_FIRST_LAST, VEO_31_FIRST_LAST, VEO_31_FAST_FIRST_LAST):
         basis = "Keyframe / First→Last Frame video generation metered per duration & resolution on Fal."
+    elif "text-to-video" in endpoint or "reference-to-video" in endpoint:
+        basis = "Video generation metered per duration & resolution on Fal."
+    elif endpoint == "fal-ai/kling-video/video-to-audio" or "video-to-audio" in endpoint:
+        basis = "Synchronized foley and audio generation metered per clip on Fal."
+    elif "outpaint" in endpoint or "expand" in endpoint:
+        basis = "Canvas expansion / outpaint metered per request or output megapixels on Fal."
+    elif "multiple-angles" in endpoint:
+        basis = "Multi-angle camera synthesis metered per request on Fal."
+    elif "relight" in endpoint:
+        basis = "Relighting metered per request on Fal."
     elif endpoint == "fal-ai/trellis-2":
         resolution = settings.get("resolution")
         amount = {512: 0.25, 1024: 0.30, 1536: 0.35}.get(resolution)
@@ -77,7 +87,7 @@ def estimate(graph, input_dir):
         size = settings["image_size"]
         output_mp = math.ceil(size["width"] * size["height"] / 1_000_000)
         input_mp = sum(math.ceil(pixels(inputs[key][0]) / 1_000_000)
-                       for key in ("image_1", "image_2") if key in inputs)
+                       for key in ("image_1", "image_2", "image_3", "image_4") if key in inputs)
         amount = 0.03 + 0.015 * (input_mp + output_mp - 1)
         basis = "First output megapixel plus additional input and output megapixels, rounded up."
     elif endpoint in image_rates and isinstance(settings.get("image_size"), dict):
