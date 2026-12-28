@@ -758,8 +758,9 @@ function updateHeaderProjectBar() {
   const isLive = !!project.live_board;
   const isDraft = !!project.draft;
   if ($("header-draft-badge")) {
-    $("header-draft-badge").hidden = !isDraft;
-    $("header-draft-badge").textContent = isLive ? "Live" : "Draft";
+    const showDraftBadge = isDraft && !isLive;
+    $("header-draft-badge").hidden = !showDraftBadge;
+    $("header-draft-badge").textContent = "Draft";
   }
   if ($("header-save-project")) $("header-save-project").hidden = !(isDraft || isLive);
   if ($("clear-board-btn")) $("clear-board-btn").hidden = !isLive;
