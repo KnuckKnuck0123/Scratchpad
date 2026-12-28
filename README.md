@@ -74,11 +74,12 @@ Start from a quick tablet/mouse drawing, snap a notebook sketch (like the **Snip
 
 ---
 
-### 2. Cloud Vision Passes & 6-Map PBR Material Studio
-Extract architectural geometry passes and physically based textures directly inside your project without spinning up heavy local GPU weights:
-- **Analyze:** `Depth Map` (`Depth Anything V2`, `Marigold V2`), `Material ID Pass` (`SAM 2 Auto-Segment`), and `Detect Elements` (`Florence-2` bounding-box overlays)
-- **Materials:** `PBR Material Pack` & `Extract PBR Maps` (`PATINA PBR`) generating aligned `BASECOLOR`, `NORMAL`, `ROUGHNESS`, `METALNESS`, and `HEIGHT` maps with per-map badges
-- **Interactive 3D GLB & Video:** Turn any concept or isolated subject into 720p video with native stereo audio (`Meta Muse Video 2`) or a silent MP4 (`Seedance`), inspect a reconstructed 3D `.glb` mesh (`Trellis 2` / `Meshy`) right in the browser, download a 1-click `PBR Material Pack` `.zip`, or copy renders straight to your clipboard
+### 2. Creative Core Workflows, Video, 3DGS Splats & PBR Studio
+Generate, restyle, extend, and inspect across images, video, 3D meshes, and 3D Gaussian Splats without spinning up multi-GB local GPU weights:
+- **Creative Image Workflows:** `Image from References` (1–4 wired reference images with no camera lock), `Change Camera Angle` (orbit presets & sliders), `Expand / Outpaint` (`16:9`, `9:16`, `21:9`, or `+25%` zoom out), and `Relight` (`Golden Hour`, `Blue Hour`, `Soft`, `Studio`, `Dramatic`, `Neon`).
+- **Video & Foley Audio:** `Text to Video`, `Reference to Video` (1–4 images), `Still to video` (including `FLUX 3 Max Keyframes` and `First→Last Frame`), `Video to Video / Extend`, `Add Sound / Foley` (`Kling Video-to-Audio`), plus free local `Extract Frame` (with hover scrub slider) and `Join Video Clips`.
+- **Analyze & PBR Materials:** `Depth Map` (`Depth Anything V2`, `Marigold V2`), `Material ID Pass` (`SAM 2 Auto-Segment`), `Detect Elements` (`Florence-2`), `PBR Material Pack` & 6-map `Extract PBR Maps` (`PATINA PBR`, 1-click `.zip` download).
+- **Interactive 3D GLB & 3DGS Splat (`.ply`):** Inspect Three.js `.glb` meshes (`Trellis 2`, `Meshy`) and offline WebGL2 **3D Gaussian Splats (`.ply`)** (`Sperid Labs Idol`, `SAM 3D Objects`) right inside any card — with 1-click **`Snap` / `Snapshot → Board`** to drop any orbited angle back onto the canvas as an Image card.
 
 <table>
   <tr>
@@ -97,7 +98,9 @@ Extract architectural geometry passes and physically based textures directly ins
 
 ### 3. Workshop-Ready Inspector, Templates & Cost Control
 - **Node Inspector:** Switch aspect ratios (`Auto`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16`), lock or randomize seeds, apply 1-click **Style Presets & Filters** (*Daylight Timber*, *Golden Hour*, *Minimal Concrete*, *Studio Scale Model*, *Watercolor Wash*, *Product Studio*, *Pop Art*, *Blueprint*, *Clay Model*), and sync prompts across sibling cards.
+- **Live Scratchboard, Multi-Image Drop & Redline Markup:** Paste (`Ctrl+V`) or drop up to 12 images anywhere on the board, run multiple cards in parallel, scrub video frames (`Grab`), draw **On-Card Redline Markup** (`Pen`, `Arrow`, `Circle` → `Send → Edit`), or export a `2400px` **Pin-Up Contact Sheet PNG**.
 - **Studio Mode, Light Mode & Living Wires:** Toggle media-first edge-to-edge **Studio Mode** cards, **Architectural Daylight Light Mode** (or Obsidian Dark Mode), inline **Muse Video 2** playback with native audio toggle, glowing branch energy wires, and double-click / drag-wire **Quick-Spawn** menus.
+- **Fast Run & Cost Control:** Optional **Fast Run** confirmation bypass (`$0.10`, `$0.25`, `$0.50`) for single-card jobs alongside inline `Generate · ~$X.XX` cost hints and session spend tracking (`$0.00` pill in the top bar).
 - **Visual Project Hub:** Separate **Saved**, **Drafts**, and **Trash** tabs with live search, thumbnails, inline header rename, and 1-click `Clear all drafts`.
 - **Save Your Own Templates:** Arrange any custom multi-card graph and save it directly into the template gallery for workshops or teams.
 - **Pre-Run Cost Review & Session Spend Pill:** Every paid node quotes estimated provider pricing before execution and tracks estimated session spend (`$0.00` pill in the top bar).
@@ -116,7 +119,7 @@ Extract architectural geometry passes and physically based textures directly ins
 
 ### Option 1 — 1-Click Installer (Recommended for Windows & macOS)
 
-1. Download **`scratchpad-v1.0.0-beta.3.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
+1. Download **`scratchpad-v1.0.0-beta.5.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
 2. Double-click the setup script for your OS:
    - **Windows:** double-click **`install.bat`**
    - **macOS (Apple Silicon):** double-click **`install.command`** *(if Gatekeeper asks, right-click → **Open**)*

@@ -6,27 +6,27 @@ An open-source, BYOK, **Glass Box ComfyUI-first** creative playground and altern
 
 ---
 
-## Shipped — `v1.0.0-beta.1` (Public Workshop Release)
+## Shipped — `v1.0.0-beta.5`
 
-Live on GitHub: [KnuckKnuck0123/Scratchpad](https://github.com/KnuckKnuck0123/Scratchpad) · [Release `v1.0.0-beta.1`](https://github.com/KnuckKnuck0123/Scratchpad/releases/tag/v1.0.0-beta.1)
+Live on GitHub: [KnuckKnuck0123/Scratchpad](https://github.com/KnuckKnuck0123/Scratchpad) · [Release `v1.0.0-beta.5`](https://github.com/KnuckKnuck0123/Scratchpad/releases/tag/v1.0.0-beta.5)
 
-### Capabilities in `v1.0.0-beta.1`
-- **Easy Cross-Platform Install:** 1-click Windows (`install.bat`) and Apple Silicon macOS (`install.command`) installers, ComfyUI Manager (`Install via Git URL`) + `pyproject.toml` support, and auto-detecting `tools/install_studio.py`.
-- **3 Core Pillars & 10 Templates:** `Sketch → Render`, `Generate from Scratch`, and `Image Edit`, backed by 10 starter templates (`Sketch → Multi-Model Render`, `Generate from Scratch`, `Image Edit (Multi-Option)`, `Day / Dusk / Night Study`, `Moodboard Style Transfer`, `Concept → Video & 3D`, `Material & Facade Study`, `Render Passes & Analysis Pack`, `PBR Material Studio`, `Blank Canvas`) plus custom user-saved templates.
-- **1,466 Fal Endpoints + Vision & PBR Suite:** Curated Top Picks + universal catalog mapping, `Depth Map` (`Depth Anything V2`), `Material ID Pass` (`SAM 2`), `Detect Elements` (`Florence-2`), `PBR Material Pack`, and 6-map `Extract PBR Maps` (`PATINA`), plus Seedance Video and Trellis 2 / Meshy 3D GLB viewer.
-- **Project Hub & Workspace UX:** `Saved` / `Drafts` / `Trash` visual cards, inline rename, `Run All` combined batch queue, per-card version switcher (`‹ 2 / 3 ›`), cross-card Before/After Lightbox compare, Node Inspector (`Aspect ratio`, `Seed`, 9 `Style presets`), and session spend pill (`$0.00`).
+### Capabilities in `v1.0.0-beta.5`
+- **Easy Cross-Platform Install & Registry CI:** 1-click Windows (`install.bat`) and Apple Silicon macOS (`install.command`) installers, ComfyUI Manager (`Install via Git URL`) + `pyproject.toml`, auto-detecting `tools/install_studio.py`, and `.github/workflows/publish.yml`.
+- **Live Scratchboard & Parallel Freeform Canvas (`beta.2`–`beta.5`):** Opens straight onto a persistent live Scratchboard with `Ctrl+V`/multi-drop image cards, `Prompt Node`, `Sticky Note`, `Section Frame`, Pan/Select marquee box (`H`/`V`), concurrent per-card cloud execution, **Architectural Daylight Light Mode**, and Dark Mode.
+- **Creative Core Suite & 1,478 Active Fal Endpoints:** `Image from References` (1–4 wired images, no camera lock), `Change Camera Angle`, `Expand / Outpaint`, `Relight`, `Sketch → Render`, `Generate from Scratch`, `Image Edit`, `Depth Map`, `Material ID Pass`, `Detect Elements`, `PBR Material Pack`, and 6-map `Extract PBR Maps`.
+- **Video Chaining, Foley & Interactive 3D / 3DGS Splats:** `Text to Video`, `Reference to Video` (1–4 images), `Still to video` (`FLUX 3 Max Keyframes`, `First→Last Frame`, `Muse Video 2`), `Video to Video / Extend`, `Add Sound / Foley`, free local `Extract Frame` (hover scrub slider) + `Join Video Clips`, Three.js `.glb` mesh viewer, and offline WebGL2 **3D Gaussian Splat (`.ply`)** viewer with **`Snapshot → Board`**.
+- **Daily-Driver Tools:** **On-Card Redline Markup** (`Pen`/`Arrow`/`Circle` → `Send → Edit`), **Fast Run** threshold (`$0.10`/`$0.25`/`$0.50`) + inline cost hints, and 1-click `2400px` **Pin-Up Contact Sheet PNG** export.
 - **BYOK Security & Glass Box:** Keys saved exclusively in Windows Credential Manager or macOS Keychain, stripped from `.scratchpad.zip` bundles, with 1-click **Open in ComfyUI** export on every card and Lightbox stage.
 
 ---
 
-## Immediate Priority — `v1.0.x` Interface, UX & Core Reliability Polish
+## Immediate Next Milestones (Pre-Gemini)
 
-Focus on craft, usability, and core workflow smoothness **before adding more features**:
+Focus on **chained pipelines ("Fuser Mode")** and **universal onboarding/distribution**:
 
-- **Broad Creative Appeal ("Easy & Fun for Everyone"):** Broaden default starter sketches, presets, prompts, and UI copy beyond architecture so any creator (product design, illustration, photography, concept art, prop/character design, or architecture) feels immediately at home on first launch.
-- **Canvas & Interaction Polish:** Make panning, zooming, drag-to-wire, port snapping, card resizing/truncation, Inspector controls, Lightbox comparisons, and keyboard shortcuts feel buttery and obvious for first-time users.
-- **Clarity & Empty/Error States:** Tighten card hierarchy, playful/helpful inline hints, clear actionable API error messages, and clean onboarding/Project Hub flow so there is zero guesswork.
-- **Cross-Platform Smoke Tests:** Complete physical Apple Silicon Mac verification (`install.command` Gatekeeper + native macOS Keychain prompts) and clean Windows `install.bat` / ComfyUI Manager install verification, and tidy the `README.md` footer link to the private companion repo.
+- **Track 1 — True Chained Pipelines ("Fuser Mode"):** Topological DAG execution (`Run Chain` / `Run to Here`) so wired multi-step flows (`Prompt → Image → Relight → Video → Add Foley`) execute end-to-end in one click; zero-cost local **Collage / Moodboard Compositor** node; and 1-click **`Describe Image → Shared Prompt`** right-click helper.
+- **Track 2 — Universal Non-Architecture Starter Templates & ComfyUI Registry:** Add creative non-architecture starter templates (*Moodboard → Hero*, *Product Turnaround → 3DGS Splat*, *Relight + Outpaint Trio*, *Video + Foley Reel*, *Redline Sketch → Pin-Up Sheet*), keep `fal_endpoint_catalog.json` fresh, and activate automated **ComfyUI Registry** publishing (`REGISTRY_ACCESS_TOKEN`).
+- **Live Desktop & Cross-Platform Smoke Verification:** Finish live end-to-end Desktop QA across Dark/Light Mode (including live `3DGS .ply` orbit + snapshot) and Apple Silicon macOS `install.command` checks.
 
 ---
 
