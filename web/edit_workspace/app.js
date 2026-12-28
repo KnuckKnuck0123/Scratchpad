@@ -516,6 +516,9 @@ function render() {
   $("masks").value = project.mask;
   renderHistory();
   renderRecipeCards();
+  if ($("canvas-hint")) {
+    $("canvas-hint").hidden = !(project && isFreeform() && (project.canvas?.recipes?.length || 0) <= 1);
+  }
   if (inspectedRecipeId && typeof renderInspector === "function") renderInspector();
   updateHeaderProjectBar();
   controls();
@@ -883,6 +886,7 @@ function arrange() {
 
 function zoomAt(zoom, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
   if (typeof window.closeQuickSpawnMenu === "function") window.closeQuickSpawnMenu();
+  if (typeof window.closeCardContextMenu === "function") window.closeCardContextMenu();
   const next = Math.max(0.25, Math.min(1.6, zoom));
   view.x = x - (x - view.x) * next / view.zoom;
   view.y = y - (y - view.y) * next / view.zoom;
@@ -909,8 +913,9 @@ viewport.onpointerdown = (event) => {
     startWireDrag(event, portOut);
     return;
   }
-  if (event.target.closest(".inspector,.canvas-pill,.status-toast,.quick-spawn-menu")) return;
+  if (event.target.closest(".inspector,.canvas-pill,.status-toast,.quick-spawn-menu,.card-context-menu")) return;
   if (typeof window.closeQuickSpawnMenu === "function") window.closeQuickSpawnMenu();
+  if (typeof window.closeCardContextMenu === "function") window.closeCardContextMenu();
   const hitNode = event.target.closest(".node");
   if (hitNode) selectCard(hitNode.dataset.node);
   const title = event.target.closest(".node-title");
@@ -932,7 +937,7 @@ viewport.onpointerdown = (event) => {
 };
 viewport.addEventListener("dblclick", (event) => {
   if (!project || project.job) return;
-  if (event.target.closest(".node,.inspector,.canvas-pill,.status-toast,.quick-spawn-menu,#connections path")) return;
+  if (event.target.closest(".node,.inspector,.canvas-pill,.status-toast,.quick-spawn-menu,.card-context-menu,#connections path")) return;
   if (typeof clientToBoard === "function") {
     const boardPos = clientToBoard(event.clientX, event.clientY);
     if (typeof window.openQuickSpawnMenu === "function") {
@@ -2038,21 +2043,29 @@ if ($("lightbox-comfy")) {
     if (window.parent !== window) $("lightbox-dialog").close();
   });
 }
-$("source-preview").onclick = () => { if (project) openLightbox("source"); };
-$("preview-a").onclick = () => { const st = latest("render_a"); if (st) openLightbox(st, "source"); };
-$("preview-b").onclick = () => { const st = latest("render_b"); if (st) openLightbox(st, "source"); };
-$("selected-preview").onclick = () => { if (project) openLightbox(project.active_base || "source"); };
+function smartOpenSpineLightbox(nodeKey, stage, beforeStage = null) {
+  const el = $(nodeIds[nodeKey]);
+  if (document.body.classList.contains("studio-mode") && el?.classList.contains("has-media") && !el.classList.contains("selected")) {
+    selectCard(nodeKey);
+    return;
+  }
+  openLightbox(stage, beforeStage);
+}
+$("source-preview").onclick = () => { if (project) smartOpenSpineLightbox("source", "source"); };
+$("preview-a").onclick = () => { const st = latest("render_a"); if (st) smartOpenSpineLightbox("a", st, "source"); };
+$("preview-b").onclick = () => { const st = latest("render_b"); if (st) smartOpenSpineLightbox("b", st, "source"); };
+$("selected-preview").onclick = () => { if (project) smartOpenSpineLightbox("selected", project.active_base || "source"); };
 $("edit-comparison").onclick = () => {
   if (!project) return;
   const edits = editsForBase();
   const edited = edits.find((stage) => stage.id === currentEditId) || edits.at(-1);
-  if (edited) openLightbox(edited, project.active_base || "source");
+  if (edited) smartOpenSpineLightbox("edit", edited, project.active_base || "source");
 };
 $("export-preview").onclick = () => {
   if (!project) return;
   const output = project.stages.filter((stage) =>
     ["export", "upscale"].includes(stage.operation) && (stage.base_stage || null) === project.active_base).at(-1);
-  if (output) openLightbox(output);
+  if (output) smartOpenSpineLightbox("export", output);
 };
 if ($("expand")) $("expand").onclick = () => { closeMoreMenu(); parent.postMessage({ type: "edit-studio-expand" }, location.origin); };
 $("source-fanout").onclick = () => {

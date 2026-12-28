@@ -397,6 +397,16 @@
         tail;
     }
 
+    if (templateId === "blank-prompt") {
+      return head +
+        '<rect x="14" y="5" width="44" height="16" rx="2.5"/>' +
+        '<path d="M21 10.5h22M21 15h14" opacity="0.72"/>' +
+        '<path d="M58 13 H86" stroke-dasharray="3 3" opacity="0.65"/>' +
+        '<circle cx="94" cy="13" r="6" opacity="0.72"/>' +
+        '<path d="M94 10v6M91 13h6" opacity="0.85"/>' +
+        tail;
+    }
+
     if (templateId === "blank-freeform") {
       return head +
         '<rect x="10" y="7" width="24" height="12" rx="2"/>' +

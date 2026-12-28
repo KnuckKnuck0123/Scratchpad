@@ -115,6 +115,16 @@ async function launchTemplate(template, { asNewProject = false } = {}) {
     $("templates-dialog").close();
     if (typeof tidyCanvas === "function") await tidyCanvas();
     else if (typeof fitCanvas === "function") fitCanvas({ readableClamp: true });
+    if (template.id === "blank-prompt") {
+      const first = saved.canvas?.recipes?.[0];
+      if (first) {
+        if (typeof selectCard === "function") selectCard(first.id);
+        requestAnimationFrame(() => {
+          const area = document.querySelector("#" + first.id + " textarea");
+          if (area) area.focus();
+        });
+      }
+    }
     return;
   }
 

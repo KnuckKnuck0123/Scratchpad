@@ -20,6 +20,7 @@
   <div class="header-actions">
     <button id="session-spend-pill" type="button" class="session-spend-pill" hidden title="Estimated session API spend (click to reset)">$0.00</button>
     <span id="engine-offline-badge" class="engine-offline-badge" hidden title="ComfyUI Desktop is offline or unreachable">Offline</span>
+    <button id="cmd-palette-open" type="button" class="cmd-k-btn" title="Open Command Palette (Ctrl/Cmd+K)">Search… <kbd id="cmd-k-kbd">Ctrl K</kbd></button>
     <button id="recipes-open" class="primary-btn" hidden>+ Add Node</button>
     <button id="templates-open">Templates</button>
     <button id="theme-toggle" type="button" class="theme-toggle-btn" aria-pressed="false" title="Switch to Light Mode" aria-label="Switch to Light Mode">Light</button>
@@ -84,6 +85,8 @@
   <div id="status-toast" class="status-toast" role="status" hidden></div>
   <div id="canvas-drop-overlay" class="canvas-drop-overlay" hidden><span>Drop image to attach as style reference or spawn Image Edit node</span></div>
   <div id="quick-spawn-menu" class="quick-spawn-menu" role="menu" aria-label="Quick spawn node" hidden></div>
+  <div id="card-context-menu" class="card-context-menu" role="menu" aria-label="Card actions" hidden></div>
+  <div id="canvas-hint" class="canvas-hint" hidden>Right-click or double-click canvas to add nodes · Click <strong>+</strong> on any card to branch · <kbd id="hint-k-kbd">Ctrl K</kbd> for commands</div>
   <div id="board">
     <svg id="connections" aria-hidden="true"></svg>
     <section class="node source-node" id="source-card" data-node="source">
@@ -378,6 +381,13 @@
       <button id="lightbox-comfy" type="button" class="primary-btn">Open in ComfyUI</button>
     </div>
   </div>
+</dialog>
+<dialog id="command-palette" class="command-palette" aria-label="Command palette">
+  <div class="cmd-input-row">
+    <input id="cmd-search" type="search" placeholder="Jump to template, add node, project, or action…" autocomplete="off" spellcheck="false">
+    <kbd class="cmd-esc">Esc</kbd>
+  </div>
+  <div id="cmd-results" class="cmd-results" role="listbox"></div>
 </dialog>
 <script src="icons.js"></script><script src="recipes.js"></script><script src="app.js"></script><script src="review.js"></script><script src="wiring.js"></script><script src="templates.js"></script><script src="scratchpad.js"></script><script src="sharing.js"></script>
 </body></html>

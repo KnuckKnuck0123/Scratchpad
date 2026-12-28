@@ -41,6 +41,7 @@ def test_workshop_templates_reference_valid_recipes_endpoints_and_links():
     assert templates_doc["version"] == 1
     templates = {item["id"]: item for item in templates_doc["templates"]}
     expected_ids = {
+        "blank-prompt",
         "sketch-multimodel",
         "generate-from-scratch",
         "photo-image-edit",
@@ -57,11 +58,15 @@ def test_workshop_templates_reference_valid_recipes_endpoints_and_links():
     assert expected_ids.issubset(templates)
     visible_starter_ids = [t["id"] for t in templates_doc["templates"] if not t.get("advanced")][:4]
     assert visible_starter_ids == [
+        "blank-prompt",
         "sketch-multimodel",
         "generate-from-scratch",
         "photo-image-edit",
-        "day-dusk-night",
     ]
+    blank_cards = templates["blank-prompt"]["cards"]
+    assert len(blank_cards) == 1
+    assert blank_cards[0]["recipe_id"] == "text-image"
+    assert blank_cards[0]["prompt"] == ""
 
     for tmpl in templates_doc["templates"]:
         assert tmpl["start_mode"] in ("sketch", "text")

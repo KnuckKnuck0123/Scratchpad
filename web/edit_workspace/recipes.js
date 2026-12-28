@@ -707,6 +707,11 @@ function makeRecipeCard(item, definition) {
     await window.copyImageToClipboard(media(stage.file));
   }));
   quickCopyBtn.hidden = true;
+  const quickExpandBtn = makeQuickBtn("expand", "Full", "Inspect full-resolution image", () => {
+    const parts = recipeNodes.get(item.id);
+    if (parts?.activeStage && typeof openLightbox === "function") openLightbox(parts.activeStage, parts.beforeStage);
+  });
+  quickExpandBtn.hidden = true;
   const quickDownloadBtn = element("a", undefined, "quickbar-btn quickbar-download");
   quickDownloadBtn.title = "Download result";
   quickDownloadBtn.setAttribute("aria-label", "Download " + definition.title + " result");
@@ -715,7 +720,7 @@ function makeRecipeCard(item, definition) {
   setButtonContent(quickDownloadBtn, "download", typeof uiIcon === "function" ? "" : "DL", 13);
   quickDownloadBtn.onpointerdown = (event) => event.stopPropagation();
   const removeBtn = makeQuickBtn("trash", "×", "Remove card", guarded(() => removeRecipe(item.id)));
-  quickbar.append(duplicateBtn, quickSyncBtn, quickInspectBtn, quickComfyBtn, quickCopyBtn, quickDownloadBtn, removeBtn);
+  quickbar.append(duplicateBtn, quickSyncBtn, quickExpandBtn, quickInspectBtn, quickComfyBtn, quickCopyBtn, quickDownloadBtn, removeBtn);
   card.append(quickbar);
 
   const heading = element("h2", undefined, "node-title");
@@ -728,7 +733,12 @@ function makeRecipeCard(item, definition) {
   card.append(heading);
 
   const image = element("img", undefined, "preview"); image.alt = definition.title + " result"; image.hidden = true; image.onload = arrange;
-  image.onclick = () => {
+  image.onclick = (event) => {
+    if (document.body.classList.contains("studio-mode") && card.classList.contains("has-media") && !card.classList.contains("selected")) {
+      event.stopPropagation();
+      if (typeof selectCard === "function") selectCard(item.id);
+      return;
+    }
     const parts = recipeNodes.get(item.id);
     if (parts?.activeStage && typeof openLightbox === "function") {
       openLightbox(parts.activeStage, parts.beforeStage);
@@ -748,13 +758,23 @@ function makeRecipeCard(item, definition) {
     };
     sketch = addImage("Sketch");
     renderedSketch = addImage("Render");
-    renderedSketch.onclick = () => {
+    renderedSketch.onclick = (event) => {
+      if (document.body.classList.contains("studio-mode") && card.classList.contains("has-media") && !card.classList.contains("selected")) {
+        event.stopPropagation();
+        if (typeof selectCard === "function") selectCard(item.id);
+        return;
+      }
       const parts = recipeNodes.get(item.id);
       if (parts?.activeStage && typeof openLightbox === "function") {
         openLightbox(parts.activeStage, parts.beforeStage);
       }
     };
-    sketch.onclick = () => {
+    sketch.onclick = (event) => {
+      if (document.body.classList.contains("studio-mode") && card.classList.contains("has-media") && !card.classList.contains("selected")) {
+        event.stopPropagation();
+        if (typeof selectCard === "function") selectCard(item.id);
+        return;
+      }
       const parts = recipeNodes.get(item.id);
       if (typeof openLightbox !== "function") return;
       if (parts?.activeStage) openLightbox(parts.activeStage, parts.beforeStage);
@@ -1053,7 +1073,7 @@ function makeRecipeCard(item, definition) {
     syncVideoButtons, mediaCaptionBar, emptyBox,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
     sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
-    inspectMesh, inspectBtn, duplicateBtn, quickSyncBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
+    inspectMesh, inspectBtn, duplicateBtn, quickSyncBtn, quickExpandBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
   });
   return recipeNodes.get(item.id);
 }
@@ -1146,6 +1166,10 @@ function renderRecipeCards() {
     if (parts.quickCopyBtn) {
       const canCopy = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only);
       parts.quickCopyBtn.hidden = !canCopy;
+    }
+    if (parts.quickExpandBtn) {
+      const canExpand = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only);
+      parts.quickExpandBtn.hidden = !canExpand;
     }
     if (parts.quickDownloadBtn) {
       const canDl = !!(stage && stage.file && !definition.text_only);

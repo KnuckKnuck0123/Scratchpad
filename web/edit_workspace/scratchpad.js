@@ -741,7 +741,16 @@
       update();
     }
   });
-  $("text-start").onclick = () => openSave("text");
+  $("text-start").onclick = guarded(async () => {
+    const blankTpl = Array.isArray(workshopTemplates)
+      ? workshopTemplates.find((tpl) => tpl.id === "blank-prompt")
+      : null;
+    if (blankTpl && typeof launchTemplate === "function") {
+      await launchTemplate(blankTpl, { asNewProject: true });
+      return;
+    }
+    openSave("text");
+  });
   $("scratch-cancel").onclick = () => saveDialog.close();
   $("scratch-name").oninput = () => $("scratch-name").setCustomValidity("");
   $("scratch-save-form").onsubmit = (event) => {

@@ -30,6 +30,112 @@ window.closeQuickSpawnMenu = function closeQuickSpawnMenu() {
   if (menu) menu.hidden = true;
 };
 
+window.closeCardContextMenu = function closeCardContextMenu() {
+  const menu = $("card-context-menu");
+  if (menu) menu.hidden = true;
+};
+
+function buildStageObjForNode(nodeEl) {
+  const key = nodeEl?.dataset?.node;
+  if (!key || !project) return null;
+  const fromRecipe = project.canvas?.recipes?.find((r) => r.id === key);
+  const fromDef = fromRecipe && recipeDefinitions.find((d) => d.id === fromRecipe.type);
+  const isTextSource = fromDef?.operation === "llm_partner";
+  const resolved = resolveWireOutputRef({ fromKey: key, fromRecipe, isTextSource });
+  if (resolved.error) return { error: resolved.error };
+  if (isTextSource) {
+    return { stageObj: { id: "recipe:" + key, recipe_id: key, media_type: "text", width: project.width, height: project.height } };
+  }
+  if (resolved.ref === "source") {
+    return { stageObj: { id: "source", width: project.width, height: project.height } };
+  }
+  if (resolved.ref === "selected") {
+    return { stageObj: project.stages.find((s) => s.id === project.active_base) || { id: "source", width: project.width, height: project.height } };
+  }
+  if (resolved.stage) return { stageObj: resolved.stage };
+  return { stageObj: { id: resolved.ref, recipe_id: key, width: project.width, height: project.height } };
+}
+
+window.openCardContextMenu = function openCardContextMenu(nodeEl, clientX, clientY) {
+  const menu = $("card-context-menu");
+  if (!menu || !nodeEl || !project) return;
+  window.closeQuickSpawnMenu();
+  const key = nodeEl.dataset.node;
+  const recipe = project.canvas?.recipes?.find((r) => r.id === key);
+  const def = recipe && recipeDefinitions.find((d) => d.id === recipe.type);
+
+  const items = [];
+  if (recipe && def) {
+    const stage = typeof window.selectedStageForRecipe === "function" ? window.selectedStageForRecipe(recipe.id) : null;
+    items.push({ label: "Inspect parameters", icon: "sliders", run: () => openInspector(recipe.id) });
+    items.push({
+      label: "Branch from output…",
+      icon: "plus",
+      run: () => {
+        const res = buildStageObjForNode(nodeEl);
+        if (res?.error) { fail(new Error(res.error)); return; }
+        window.openQuickSpawnMenu(res?.stageObj || null, { x: nodeEl.offsetLeft + nodeEl.offsetWidth + 72, y: nodeEl.offsetTop }, clientX, clientY);
+      },
+    });
+    items.push({ label: "Duplicate card", icon: "copy", run: guarded(() => duplicateRecipe(recipe)) });
+    if (stage?.file && (stage.media_type || "image") === "image" && !def.text_only && typeof window.copyImageToClipboard === "function") {
+      items.push({ label: "Copy image to clipboard", icon: "clipboard", run: guarded(() => window.copyImageToClipboard(media(stage.file))) });
+    }
+    items.push({
+      label: "Open in ComfyUI (Glass Box)",
+      icon: "comfy",
+      run: guarded(() => openInComfy({ ...buildRecipeRequest(recipe, def), ...(stage ? { stage_id: stage.id } : {}) })),
+    });
+    items.push({ label: "Delete card", icon: "trash", danger: true, sepBefore: true, run: guarded(() => removeRecipe(recipe.id)) });
+  } else {
+    items.push({
+      label: "Branch from output…",
+      icon: "plus",
+      run: () => {
+        const res = buildStageObjForNode(nodeEl);
+        if (res?.error) { fail(new Error(res.error)); return; }
+        window.openQuickSpawnMenu(res?.stageObj || null, { x: nodeEl.offsetLeft + nodeEl.offsetWidth + 72, y: nodeEl.offsetTop }, clientX, clientY);
+      },
+    });
+    if (["a", "b", "edit", "export"].includes(key)) {
+      const comfyBtn = nodeEl.querySelector(".open-comfy-btn");
+      if (comfyBtn) items.push({ label: "Open in ComfyUI (Glass Box)", icon: "comfy", run: () => comfyBtn.click() });
+    }
+  }
+
+  menu.replaceChildren();
+  for (const spec of items) {
+    if (spec.sepBefore) {
+      const sep = document.createElement("div");
+      sep.className = "ctx-sep";
+      menu.append(sep);
+    }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ctx-item" + (spec.danger ? " is-danger" : "");
+    btn.setAttribute("role", "menuitem");
+    if (typeof uiIcon === "function" && spec.icon) btn.append(uiIcon(spec.icon, 13));
+    const span = document.createElement("span");
+    span.textContent = spec.label;
+    btn.append(span);
+    btn.onclick = (event) => {
+      event.stopPropagation();
+      window.closeCardContextMenu();
+      spec.run();
+    };
+    menu.append(btn);
+  }
+
+  menu.hidden = false;
+  const vpRect = viewport.getBoundingClientRect();
+  const mw = menu.offsetWidth || 232;
+  const mh = menu.offsetHeight || 200;
+  const x = Math.max(12, Math.min(vpRect.width - mw - 12, clientX - vpRect.left));
+  const y = Math.max(12, Math.min(vpRect.height - mh - 76, clientY - vpRect.top));
+  menu.style.left = x + "px";
+  menu.style.top = y + "px";
+};
+
 window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, clientX, clientY) {
   const menu = $("quick-spawn-menu");
   if (!menu || !project || !Array.isArray(recipeDefinitions) || !recipeDefinitions.length) {
@@ -292,12 +398,27 @@ function startWireDrag(event, portOut) {
     }
   }
 
-  wireDrag = { fromNode, fromKey, fromRecipe, isTextSource, x1, y1, preview, validTargets };
+  wireDrag = {
+    fromNode,
+    fromKey,
+    fromRecipe,
+    isTextSource,
+    x1,
+    y1,
+    startClientX: event.clientX,
+    startClientY: event.clientY,
+    dragged: false,
+    preview,
+    validTargets,
+  };
   viewport.setPointerCapture(event.pointerId);
 }
 
 function updateWireDrag(event) {
   if (!wireDrag) return false;
+  if (!wireDrag.dragged && Math.hypot(event.clientX - wireDrag.startClientX, event.clientY - wireDrag.startClientY) > 6) {
+    wireDrag.dragged = true;
+  }
   const pt = clientToBoard(event.clientX, event.clientY);
   const mid = (wireDrag.x1 + pt.x) / 2;
   wireDrag.preview.setAttribute("d", `M ${wireDrag.x1} ${wireDrag.y1} C ${mid} ${wireDrag.y1}, ${mid} ${pt.y}, ${pt.x} ${pt.y}`);
@@ -353,6 +474,18 @@ function finishWireDrag(event) {
   document.querySelectorAll(".node.wire-hover").forEach(n => n.classList.remove("wire-hover"));
 
   if (event.type === "pointercancel" || !project) return true;
+
+  // Pure click on + output port opens Quick-Spawn right beside the card!
+  if (!drag.dragged) {
+    const resolved = resolveWireOutputRef(drag);
+    if (resolved.error) { fail(new Error(resolved.error)); return true; }
+    const spawnPos = { x: drag.fromNode.offsetLeft + drag.fromNode.offsetWidth + 72, y: drag.fromNode.offsetTop };
+    const stageInfo = buildStageObjForNode(drag.fromNode);
+    if (stageInfo?.stageObj && typeof window.openQuickSpawnMenu === "function") {
+      window.openQuickSpawnMenu(stageInfo.stageObj, spawnPos, event.clientX, event.clientY);
+    }
+    return true;
+  }
 
   const hit = document.elementFromPoint(event.clientX, event.clientY);
   const hitNode = hit?.closest(".node");
@@ -564,9 +697,248 @@ if (boardElForWireHover) {
   });
 }
 
+const isMacPlatform = /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || "");
+const cmdShortcutText = isMacPlatform ? "⌘K" : "Ctrl K";
+if ($("cmd-k-kbd")) $("cmd-k-kbd").textContent = cmdShortcutText;
+if ($("hint-k-kbd")) $("hint-k-kbd").textContent = cmdShortcutText;
+
+let cmdMatches = [];
+let cmdActiveIdx = 0;
+
+function collectCommandItems(query) {
+  const q = (query || "").trim().toLowerCase();
+  const list = [];
+
+  // Templates
+  const tpls = Array.isArray(workshopTemplates) ? workshopTemplates : [];
+  for (const tpl of tpls) {
+    if (tpl.advanced && !q) continue;
+    list.push({
+      group: "Templates",
+      label: tpl.title || tpl.id,
+      meta: tpl.start_mode === "text" ? "Prompt start" : "Sketch start",
+      dot: tpl.id === "blank-prompt" ? "dot-free" : "dot-visualize",
+      run: guarded(() => launchTemplate(tpl, { asNewProject: true })),
+    });
+  }
+
+  // Add Node (when project open)
+  if (project && Array.isArray(recipeDefinitions)) {
+    for (const def of recipeDefinitions) {
+      if (def.advanced && !q) continue;
+      list.push({
+        group: "Add Node",
+        label: def.title || def.id,
+        meta: def.group || "",
+        dot: typeof recipeDotClass === "function" ? recipeDotClass(def) : "dot-visualize",
+        run: guarded(() => addRecipe(def)),
+      });
+    }
+    const videoDef = recipeDefinitions.find((d) => d.operation === "video");
+    if (videoDef) {
+      list.push({
+        group: "Add Node",
+        label: "Muse Video 2 (Audio)",
+        meta: "Motion / 3D",
+        dot: "dot-media",
+        run: guarded(async () => {
+          const created = await addRecipe(videoDef);
+          if (created) {
+            created.endpoint = "meta/muse-video-2/image-to-video";
+            renderRecipeCards();
+            await saveCanvas();
+          }
+        }),
+      });
+    }
+  }
+
+  // Workspace Actions
+  const isLight = document.documentElement.dataset.theme === "light";
+  list.push(
+    {
+      group: "Actions",
+      label: isLight ? "Switch to Dark Mode" : "Switch to Light Mode",
+      meta: "Theme",
+      dot: "dot-source",
+      run: () => $("theme-toggle")?.click(),
+    },
+    {
+      group: "Actions",
+      label: "Toggle Studio / Full Mode",
+      meta: "Canvas",
+      dot: "dot-media",
+      run: () => $("toggle-studio-mode")?.click(),
+    },
+    {
+      group: "Actions",
+      label: "Open Projects Hub",
+      meta: "Library",
+      dot: "dot-source",
+      run: () => $("projects-open")?.click(),
+    },
+    {
+      group: "Actions",
+      label: "Open Settings & API Keys",
+      meta: "Keys",
+      dot: "dot-free",
+      run: () => $("settings-open")?.click(),
+    },
+    {
+      group: "Actions",
+      label: "Return to Welcome Sketch Pad",
+      meta: "Start",
+      dot: "dot-source",
+      run: () => $("scratch-open")?.click(),
+    }
+  );
+  if (project) {
+    list.push(
+      { group: "Actions", label: "Fit Canvas", meta: "View", dot: "dot-source", run: () => $("fit")?.click() },
+      { group: "Actions", label: "Tidy Layout", meta: "View", dot: "dot-source", run: () => $("tidy-canvas")?.click() },
+      { group: "Actions", label: "Compare Models (Fan Out)", meta: "Batch", dot: "dot-visualize", run: () => $("toolbar-fanout")?.click() },
+    );
+  }
+
+  // Saved Projects
+  if (Array.isArray(allProjectsCache)) {
+    for (const p of allProjectsCache.filter((item) => !item.draft).slice(0, 12)) {
+      list.push({
+        group: "Projects",
+        label: p.name || p.id,
+        meta: (p.stages || 0) + " renders",
+        dot: "dot-source",
+        run: guarded(async () => {
+          const full = await api("project?id=" + encodeURIComponent(p.id));
+          await openProject(full);
+        }),
+      });
+    }
+  }
+
+  if (!q) return list.slice(0, 18);
+  return list.filter((it) => (it.label + " " + it.group + " " + it.meta).toLowerCase().includes(q)).slice(0, 20);
+}
+
+function renderCommandResults() {
+  const host = $("cmd-results");
+  const input = $("cmd-search");
+  if (!host || !input) return;
+  cmdMatches = collectCommandItems(input.value);
+  if (cmdActiveIdx >= cmdMatches.length) cmdActiveIdx = 0;
+  host.replaceChildren();
+  if (!cmdMatches.length) {
+    const empty = document.createElement("div");
+    empty.className = "cmd-empty";
+    empty.textContent = "No matching commands or nodes.";
+    host.append(empty);
+    return;
+  }
+  let lastGroup = "";
+  cmdMatches.forEach((item, idx) => {
+    if (item.group !== lastGroup) {
+      lastGroup = item.group;
+      const g = document.createElement("div");
+      g.className = "cmd-group-label";
+      g.textContent = item.group;
+      host.append(g);
+    }
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "cmd-item" + (idx === cmdActiveIdx ? " is-active" : "");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(idx === cmdActiveIdx));
+    const dot = document.createElement("span");
+    dot.className = "node-dot " + (item.dot || "dot-source");
+    const label = document.createElement("span");
+    label.className = "cmd-item-label";
+    label.textContent = item.label;
+    const meta = document.createElement("span");
+    meta.className = "cmd-item-meta";
+    meta.textContent = item.meta || "";
+    row.append(dot, label, meta);
+    row.onmouseenter = () => {
+      cmdActiveIdx = idx;
+      host.querySelectorAll(".cmd-item").forEach((el, i) => {
+        el.classList.toggle("is-active", i === idx);
+        el.setAttribute("aria-selected", String(i === idx));
+      });
+    };
+    row.onclick = () => {
+      closeCommandPalette();
+      item.run();
+    };
+    host.append(row);
+  });
+  host.querySelector(".cmd-item.is-active")?.scrollIntoView({ block: "nearest" });
+}
+
+function openCommandPalette() {
+  const dlg = $("command-palette");
+  const input = $("cmd-search");
+  if (!dlg || !input) return;
+  window.closeQuickSpawnMenu();
+  window.closeCardContextMenu();
+  input.value = "";
+  cmdActiveIdx = 0;
+  renderCommandResults();
+  if (!dlg.open) dlg.showModal();
+  requestAnimationFrame(() => input.focus());
+}
+
+function closeCommandPalette() {
+  const dlg = $("command-palette");
+  if (dlg?.open) dlg.close();
+}
+
+if ($("cmd-palette-open")) $("cmd-palette-open").onclick = () => openCommandPalette();
+if ($("cmd-search")) {
+  $("cmd-search").oninput = () => { cmdActiveIdx = 0; renderCommandResults(); };
+  $("cmd-search").addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (cmdMatches.length) { cmdActiveIdx = (cmdActiveIdx + 1) % cmdMatches.length; renderCommandResults(); }
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (cmdMatches.length) { cmdActiveIdx = (cmdActiveIdx - 1 + cmdMatches.length) % cmdMatches.length; renderCommandResults(); }
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const chosen = cmdMatches[cmdActiveIdx];
+      if (chosen) { closeCommandPalette(); chosen.run(); }
+    }
+  });
+}
+if ($("command-palette")) {
+  $("command-palette").addEventListener("click", (event) => {
+    if (event.target === $("command-palette")) closeCommandPalette();
+  });
+}
+
+viewport.addEventListener("contextmenu", (event) => {
+  if (!project || project.job || $("viewport").hidden) return;
+  if (event.target.closest(".inspector,.canvas-pill,.quick-spawn-menu,.card-context-menu,input,textarea,select")) return;
+  event.preventDefault();
+  const hitNode = event.target.closest(".node");
+  if (hitNode) {
+    if (typeof selectCard === "function") selectCard(hitNode.dataset.node);
+    window.openCardContextMenu(hitNode, event.clientX, event.clientY);
+  } else {
+    window.closeCardContextMenu();
+    const boardPos = clientToBoard(event.clientX, event.clientY);
+    window.openQuickSpawnMenu(null, boardPos, event.clientX, event.clientY);
+  }
+});
+
 window.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if ($("command-palette")?.open) closeCommandPalette();
+    else openCommandPalette();
+    return;
+  }
   if (event.key === "Escape") {
     window.closeQuickSpawnMenu();
+    window.closeCardContextMenu();
   }
   if (!$("scratchpad").hidden || document.querySelector("dialog[open]")) return;
   const active = document.activeElement;

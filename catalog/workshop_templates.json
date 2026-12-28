@@ -2,6 +2,24 @@
   "version": 1,
   "templates": [
     {
+      "id": "blank-prompt",
+      "title": "Blank Prompt",
+      "group": "Generate",
+      "start_mode": "text",
+      "mode": "freeform",
+      "description": "Start with one empty prompt card and build your own custom workflow from scratch.",
+      "cards": [
+        {
+          "recipe_id": "text-image",
+          "endpoint": "blackforestlabs/flux-3.1/text-to-image",
+          "prompt": "",
+          "link_from": null,
+          "x": 420,
+          "y": 120
+        }
+      ]
+    },
+    {
       "id": "sketch-multimodel",
       "title": "Sketch → Multi-Model Render",
       "group": "Architecture",
