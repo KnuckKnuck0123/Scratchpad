@@ -2,7 +2,7 @@
 let confirmingRun = false;
 window.activeJobMeta = null;
 window.batchQueueState = null;
-const ZERO_COST_OPERATIONS = new Set(["cutout", "export", "compare", "local_upscale", "local_canny", "local_crop", "local_last_frame", "local_video_join"]);
+const ZERO_COST_OPERATIONS = new Set(["cutout", "export", "compare", "local_upscale", "local_canny", "local_crop", "local_collage", "local_last_frame", "local_video_join"]);
 window.activeJobMetaByRecipe = new Map();
 const submittingCards = new Set();
 const SESSION_SPEND_STORAGE_KEY = "scratchpad_session_spend_usd";
@@ -158,6 +158,8 @@ async function submitRun(request) {
       if (project.error) fail(project.error);
       else if (request.operation === "local_crop" && typeof showStatus === "function") {
         showStatus("Cropped detail locally (free).");
+      } else if (request.operation === "local_collage" && typeof showStatus === "function") {
+        showStatus("Built collage locally (free).");
       } else if (request.operation === "local_last_frame" && typeof showStatus === "function") {
         showStatus("Extracted frame locally (free).");
       } else if (request.operation === "local_video_join" && typeof showStatus === "function") {
@@ -335,6 +337,211 @@ window.submitBatchRun = async function submitBatchRun(entries, options = {}) {
       showStatus("Batch finished (" + launched + " cards rendered).");
     }
   }
+};
+
+const PIPELINE_SKIP_OPS = new Set([
+  "image_node", "prompt_node", "sticky_note", "section_frame", "wipe_compare", "cutout", "segment",
+]);
+
+window.buildPipelineWaves = function buildPipelineWaves(targetRecipeId = null) {
+  const recipes = project?.canvas?.recipes || [];
+  if (!recipes.length) return [];
+  const stages = project?.stages || [];
+  const byId = new Map(recipes.map((r) => [r.id, r]));
+  const defFor = (item) => recipeDefinitions.find((d) => d.id === item.type);
+
+  const depsOf = (item) => {
+    const def = defFor(item);
+    const refs = [];
+    if (!def?.text_only) {
+      for (const r of (typeof recipeInputs === "function" ? recipeInputs(item, def) : [])) refs.push(r);
+    }
+    if (item.reference_source) refs.push(item.reference_source);
+    if (item.prompt_source) refs.push(item.prompt_source);
+    const out = [];
+    for (const r of refs) {
+      if (typeof r === "string" && r.startsWith("recipe:")) {
+        const upId = r.slice(7);
+        if (byId.has(upId)) out.push(upId);
+      }
+    }
+    return [...new Set(out)];
+  };
+
+  let scopeIds;
+  if (targetRecipeId) {
+    if (!byId.has(targetRecipeId)) return [];
+    scopeIds = new Set();
+    const walk = (id, stack = new Set()) => {
+      if (stack.has(id)) throw new Error("Circular wire detected in pipeline.");
+      if (scopeIds.has(id)) return;
+      scopeIds.add(id);
+      stack.add(id);
+      for (const dep of depsOf(byId.get(id))) walk(dep, stack);
+      stack.delete(id);
+    };
+    walk(targetRecipeId);
+  } else {
+    scopeIds = new Set(recipes.map((r) => r.id));
+  }
+
+  const hasCompleted = (id) => stages.some((s) => s.recipe_id === id);
+  const candidateIds = new Set();
+  for (const id of scopeIds) {
+    const item = byId.get(id);
+    const def = item && defFor(item);
+    if (!def || PIPELINE_SKIP_OPS.has(def.operation)) continue;
+    if (def.reference === true && !item.reference_file && !item.reference_source) continue;
+    if (targetRecipeId) {
+      if (id === targetRecipeId || !hasCompleted(id)) candidateIds.add(id);
+    } else if (!hasCompleted(id)) {
+      candidateIds.add(id);
+    }
+  }
+  if (!targetRecipeId && !candidateIds.size) {
+    for (const id of scopeIds) {
+      const item = byId.get(id);
+      const def = item && defFor(item);
+      if (!def || PIPELINE_SKIP_OPS.has(def.operation)) continue;
+      if (def.reference === true && !item.reference_file && !item.reference_source) continue;
+      candidateIds.add(id);
+    }
+  }
+  if (!candidateIds.size) return [];
+
+  const pending = new Set(candidateIds);
+  const waves = [];
+  let guard = 0;
+  while (pending.size && guard++ < recipes.length + 2) {
+    const wave = [];
+    for (const id of pending) {
+      const item = byId.get(id);
+      const wait = depsOf(item).some((dep) => pending.has(dep));
+      if (!wait) wave.push(item);
+    }
+    if (!wave.length) throw new Error("Circular wire detected in pipeline.");
+    wave.sort((a, b) => (a.position.x - b.position.x) || (a.position.y - b.position.y));
+    waves.push(wave);
+    for (const item of wave) pending.delete(item.id);
+  }
+  return waves;
+};
+
+window.reviewPipelinePlan = async function reviewPipelinePlan(waves) {
+  const flat = waves.flat();
+  if (!flat.length) return false;
+  let paidCount = 0;
+  let freeCount = 0;
+  for (const item of flat) {
+    const def = recipeDefinitions.find((d) => d.id === item.type);
+    if (!def) continue;
+    const pseudo = { operation: def.operation, provider: item.provider, endpoint: item.endpoint };
+    if (isZeroCostOperation(pseudo)) freeCount++;
+    else paidCount++;
+  }
+  if (!paidCount) return true;
+  const dialog = $("cost-dialog");
+  const submit = $("cost-run");
+  submit.disabled = false;
+  $("cost-title").textContent = `Run Pipeline (${waves.length} step${waves.length === 1 ? "" : "s"}, ${flat.length} cards)`;
+  const waveDesc = waves.map((w, idx) =>
+    `${idx + 1}. ` + w.map((it) => it.title || recipeDefinitions.find((d) => d.id === it.type)?.title || it.type).join(" + ")
+  ).join(" → ");
+  $("cost-model").textContent = waveDesc;
+  $("cost-amount").textContent = `${paidCount} paid + ${freeCount} local cards (quoted wave-by-wave)`;
+  $("cost-basis").textContent = "Runs each wave sequentially in topological order. Downstream cards quote fresh inputs as upstream results finish.";
+  $("cost-check").textContent = "Stop anytime using the live status pill.";
+  $("cost-source").hidden = true;
+  dialog.returnValue = "";
+  const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  submit.textContent = `Run ${flat.length} cards in chain`;
+  dialog.showModal();
+  await closed;
+  return dialog.returnValue === "submit";
+};
+
+window.runPipelineWaves = async function runPipelineWaves(waves) {
+  if (confirmingRun || !waves?.length) return;
+  const flat = waves.flat();
+  if (!flat.length) return;
+  confirmingRun = true;
+  let completed = 0;
+  try {
+    const approved = await window.reviewPipelinePlan(waves);
+    if (!approved) return;
+    window.batchQueueState = {
+      active: true,
+      cancelRequested: false,
+      total: flat.length,
+      current: 0,
+    };
+    for (let wi = 0; wi < waves.length; wi++) {
+      if (window.batchQueueState.cancelRequested) break;
+      const wave = waves[wi];
+      for (const item of wave) {
+        const def = recipeDefinitions.find((d) => d.id === item.type);
+        if (!def) continue;
+        if (item.prompt_source && typeof item.prompt_source === "string" && item.prompt_source.startsWith("recipe:")) {
+          const srcId = item.prompt_source.slice(7);
+          const txtStage = (project?.stages || []).filter((s) => s.recipe_id === srcId && s.media_type === "text").at(-1);
+          if (txtStage?.text) item.prompt = txtStage.text;
+        }
+        const req = buildRecipeRequest(item, def);
+        if (!isZeroCostOperation(req)) {
+          const quote = await api("quote", req);
+          if (quote?.credential_source === "none") {
+            throw new Error("Connect a Fal API key in Settings before running paid pipeline steps.");
+          }
+          if (quote?.token) req.quote_token = quote.token;
+          if (quote?.usd) req._quoteUsd = Number(quote.usd) || 0;
+        }
+        const meta = {
+          recipeId: item.id,
+          operation: req.operation,
+          endpoint: req.endpoint || null,
+          startedAt: Date.now(),
+          batchIndex: completed + 1,
+          batchTotal: flat.length,
+        };
+        window.activeJobMeta = meta;
+        window.activeJobMetaByRecipe.set(item.id, meta);
+        window.batchQueueState.current = completed + 1;
+        const updated = await api("run", req);
+        if (typeof window.mergeServerProjectPreservingCanvas === "function") {
+          window.mergeServerProjectPreservingCanvas(updated);
+        } else {
+          project = updated;
+        }
+        if (Number(req._quoteUsd) > 0) window.recordSessionSpend(req._quoteUsd);
+        completed++;
+      }
+      controls();
+      await monitor();
+      if (project?.error || (project?.job_errors && Object.keys(project.job_errors).length)) {
+        break;
+      }
+    }
+  } catch (err) {
+    fail(err);
+  } finally {
+    const costRunBtn = $("cost-run");
+    if (costRunBtn) costRunBtn.textContent = "Generate";
+    window.batchQueueState = null;
+    window.activeJobMeta = null;
+    window.activeJobMetaByRecipe.clear();
+    confirmingRun = false;
+    controls();
+    render();
+    if (!project?.error && completed > 0 && typeof showStatus === "function") {
+      showStatus(`Pipeline finished (${completed} card${completed === 1 ? "" : "s"} executed).`);
+    }
+  }
+};
+
+window.runChainToCard = async function runChainToCard(recipeId) {
+  const waves = window.buildPipelineWaves(recipeId);
+  if (!waves.length) return;
+  await window.runPipelineWaves(waves);
 };
 
 async function reviewCost(request) {

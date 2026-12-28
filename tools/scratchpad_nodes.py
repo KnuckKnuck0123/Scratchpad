@@ -37,7 +37,7 @@ IMAGE_OPERATIONS = (
     "camera_angle",
     "relight",
 )
-INFERENCE_OPERATIONS = (*IMAGE_OPERATIONS, "video", "video_edit", "text_video", "ref_video", "video_audio", "mesh", "gsplat")
+INFERENCE_OPERATIONS = (*IMAGE_OPERATIONS, "describe_image", "video", "video_edit", "text_video", "ref_video", "video_audio", "mesh", "gsplat")
 MULTI_IMAGE = {
     "fal-ai/flux-2-pro/edit",
     "google/nano-banana-3/edit",
@@ -112,7 +112,7 @@ def _all_catalog_endpoints():
     if CATALOG_PATH.is_file():
         try:
             catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-            for cat in ("text-to-image", "image-to-image", "text-to-video", "image-to-video", "video-to-video", "video-to-audio", "image-to-3d"):
+            for cat in ("text-to-image", "image-to-image", "text-to-video", "image-to-video", "video-to-video", "video-to-audio", "vision", "image-to-3d"):
                 endpoints.update(catalog.get("categories", {}).get(cat, ()))
         except (OSError, ValueError):
             pass
@@ -324,7 +324,19 @@ def node_classes(credentials, providers=None):
                 arguments.pop("prompt", None)
             elif endpoint.startswith("speridlabs/idol"):
                 arguments.pop("prompt", None)
+            elif endpoint in MODELS.get("describe_image", {}):
+                arguments.pop("prompt", None)
             result = provider_result(client, endpoint, arguments)
+            if endpoint in MODELS.get("describe_image", {}):
+                caption = result.get("results") if isinstance(result.get("results"), str) else None
+                if not caption and isinstance(result.get("output"), str):
+                    caption = result.get("output")
+                if not caption and isinstance(result.get("caption"), str):
+                    caption = result.get("caption")
+                caption = (caption or "").strip()
+                if not caption:
+                    raise ValueError("Fal did not return a text description.")
+                return torch.zeros((1, 1, 1, 3)), caption
             if endpoint in MODELS.get("gsplat", {}):
                 raw_splat = (
                     result.get("gaussian_splat")

@@ -67,6 +67,21 @@ def _frame_time(value):
     return parsed
 
 
+def _collage_layout(value):
+    if not isinstance(value, dict):
+        raise ValueError("Invalid collage layout.")
+    bg = text(str(value.get("bg") or "dark"), 20)
+    raw_layers = value.get("layers") or []
+    if not isinstance(raw_layers, list):
+        raise ValueError("Invalid collage layers.")
+    layers = [
+        {"x": number(layer["x"]), "y": number(layer["y"]),
+         "w": number(layer["w"]), "z": integer(int(layer.get("z", idx)), 0, 100)}
+        for idx, layer in enumerate(raw_layers[:8])
+    ]
+    return {"bg": bg, "layers": layers}
+
+
 def recipe_data(item):
     item_id = identifier(item["id"])
     if not re.fullmatch(r"recipe-[0-9a-f-]{36}", item_id):
@@ -79,6 +94,7 @@ def recipe_data(item):
                            "frame_color": lambda v: text(v, 40), "wipe_pos": number, "frame_position": text,
                            "frame_time": _frame_time,
                            "crop_rect": lambda v: {k: number(v[k]) for k in ("x", "y", "w", "h")},
+                           "collage_layout": _collage_layout,
                            "frame_size": lambda v: {"w": number(v["w"]), "h": number(v["h"])},
                            "horizontal_angle": number, "vertical_angle": number, "zoom": number,
                            "lighting_style": lambda v: text(v, 80), "light_direction": lambda v: text(v, 40),

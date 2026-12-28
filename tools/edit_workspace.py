@@ -614,7 +614,7 @@ class Workspace:
     def run_context(self, project, data):
         context = copy.deepcopy(project)
         op = data["operation"]
-        if op == "local_video_join":
+        if op in ("local_video_join", "local_collage"):
             return context
         if "input_stage" not in data or op in (*TEXT_IMAGE_COUNTS, "pbr_text", "text_video", "multi_ref", "ref_video"):
             return context
@@ -778,6 +778,38 @@ class Workspace:
         bottom = min(2048, extra_h - top)
         return 0, 0, top, bottom
 
+    @staticmethod
+    def _compose_collage(directory, files, layout):
+        w, h = 1280, 960
+        spec = layout if isinstance(layout, dict) else {}
+        bg_mode = str(spec.get("bg") or "dark").strip().lower()
+        bg_color = {"light": (244, 243, 239, 255), "transparent": (0, 0, 0, 0)}.get(bg_mode, (18, 19, 23, 255))
+        canvas = Image.new("RGBA", (w, h), bg_color)
+        raw_layers = spec.get("layers") if isinstance(spec.get("layers"), list) else []
+        defaults = [
+            {"x": 0.04, "y": 0.06, "w": 0.44, "z": 0},
+            {"x": 0.52, "y": 0.06, "w": 0.44, "z": 1},
+            {"x": 0.04, "y": 0.52, "w": 0.44, "z": 2},
+            {"x": 0.52, "y": 0.52, "w": 0.44, "z": 3},
+        ]
+        entries = []
+        for idx, fname in enumerate(files):
+            layer = raw_layers[idx] if idx < len(raw_layers) and isinstance(raw_layers[idx], dict) else defaults[idx % len(defaults)]
+            entries.append((int(layer.get("z", idx)), idx, fname, layer))
+        entries.sort(key=lambda item: (item[0], item[1]))
+        for _, _, fname, layer in entries:
+            with Image.open(directory / fname) as src:
+                img = src.convert("RGBA")
+                target_w = max(32, min(w, round(float(layer.get("w", 0.44)) * w)))
+                target_h = max(32, min(h, round(img.height * (target_w / max(1, img.width)))))
+                resized = img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+                px = round(float(layer.get("x", 0.05)) * w)
+                py = round(float(layer.get("y", 0.05)) * h)
+                px = max(-target_w + 16, min(w - 16, px))
+                py = max(-target_h + 16, min(h - 16, py))
+                canvas.alpha_composite(resized, dest=(px, py))
+        return canvas if bg_mode == "transparent" else canvas.convert("RGB")
+
     def _compute_crop_box(self, image_size, crop_rect):
         img_w, img_h = image_size
         rect = crop_rect if isinstance(crop_rect, dict) else {}
@@ -911,6 +943,40 @@ class Workspace:
                      upscale_method=data.get("upscale_method", "lanczos"),
                      width=width, height=height, crop="disabled")
             node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
+            return nodes
+        if operation == "local_collage":
+            files = self._resolve_multi_image_files(project, data, max_images=4)
+            w, h = 1280, 960
+            bg_mode = str((data.get("collage_layout") or {}).get("bg") or "dark").strip().lower()
+            bg_int = 16053231 if bg_mode == "light" else 1184535
+            node(20, "EmptyImage", width=w, height=h, batch_size=1, color=bg_int)
+            previous = ["20", 0]
+            raw_layers = (data.get("collage_layout") or {}).get("layers") or []
+            defaults = [
+                {"x": 0.04, "y": 0.06, "w": 0.44, "z": 0},
+                {"x": 0.52, "y": 0.06, "w": 0.44, "z": 1},
+                {"x": 0.04, "y": 0.52, "w": 0.44, "z": 2},
+                {"x": 0.52, "y": 0.52, "w": 0.44, "z": 3},
+            ]
+            for idx, fname in enumerate(files):
+                layer = raw_layers[idx] if idx < len(raw_layers) and isinstance(raw_layers[idx], dict) else defaults[idx % len(defaults)]
+                tw = max(32, min(w, round(float(layer.get("w", 0.44)) * w)))
+                th = max(32, min(h, round(tw * 0.75)))
+                px = max(0, min(w - 16, round(float(layer.get("x", 0.04)) * w)))
+                py = max(0, min(h - 16, round(float(layer.get("y", 0.06)) * h)))
+                key = 21 + idx * 3
+                node(key, "LoadImage", image=(directory / fname).relative_to(self.input).as_posix())
+                node(key + 1, "ImageScale", image=[str(key), 0], upscale_method="lanczos", width=tw, height=th, crop="disabled")
+                node(key + 2, "ImageCompositeMasked", destination=previous, source=[str(key + 1), 0],
+                     x=px, y=py, resize_source=False)
+                previous = [str(key + 2), 0]
+            node(9, "SaveImage", images=previous, filename_prefix=prefix)
+            return nodes
+        if operation == "describe_image":
+            node(1, "LoadImage", image=source)
+            node(4, "ScratchpadFalRender", endpoint=data["endpoint"], prompt="", image_1=["1", 0],
+                 seed=-1, aspect_ratio="auto", extra_arguments="{}")
+            node(9, "PreviewAny", source=["4", 1])
             return nodes
         if operation == "depth":
             node(1, "LoadImage", image=source)
@@ -1309,7 +1375,7 @@ class Workspace:
 
     def run_reviewed(self, project, data):
         fields = ("operation", "endpoint", "prompt", "prompt_source", "seed", "stage", "stages", "input_stage",
-                  "reference_file", "reference_stage", "crop_rect", "frame_position", "frame_time",
+                  "reference_file", "reference_stage", "crop_rect", "collage_layout", "frame_position", "frame_time",
                   "horizontal_angle", "vertical_angle", "zoom", "lighting_style", "light_direction", "expand_mode",
                   "recipe_id", "provider", "model", "system_role", "aspect_ratio",
                   "low_threshold", "high_threshold", "upscale_model", "scale", "upscale_method", "width", "height")
@@ -1380,6 +1446,43 @@ class Workspace:
                 "height": ph,
             }
             project.setdefault("stages", []).append(stage)
+            project["updated_at"] = _now_iso()
+            self.save(project)
+            return project
+        if operation == "local_collage":
+            run_id = str(uuid.uuid4())
+            context = self.run_context(project, data)
+            directory = self.path(project["id"])
+            files = self._resolve_multi_image_files(project, data, max_images=4)
+            layout = data.get("collage_layout") if isinstance(data.get("collage_layout"), dict) else {}
+            composed = self._compose_collage(directory, files, layout)
+            target = directory / (run_id + ".png")
+            composed.save(target, format="PNG")
+            graph = self.graph(context, data, run_id)
+            snapshot = {
+                "id": run_id,
+                "operation": operation,
+                "request": data,
+                "base_file": files[0],
+                "base_stage": (data.get("stages") or [data.get("input_stage")])[0] if (data.get("stages") or data.get("input_stage")) else None,
+                "recipe_id": data.get("recipe_id"),
+                "mask": None,
+                "graph": graph,
+                "created": _now_iso(),
+            }
+            write_json(directory / (run_id + ".json"), snapshot)
+            stage = {
+                "id": run_id,
+                "operation": "local_collage",
+                "media_type": "image",
+                "file": target.name,
+                "base_stage": snapshot["base_stage"],
+                "recipe_id": data.get("recipe_id"),
+                "width": composed.width,
+                "height": composed.height,
+            }
+            project.setdefault("stages", []).append(stage)
+            project.pop("error", None)
             project["updated_at"] = _now_iso()
             self.save(project)
             return project
@@ -1473,7 +1576,7 @@ class Workspace:
             category = {"video": "image-to-video", "ref_video": "image-to-video",
                         "text_video": "text-to-video", "video_edit": "video-to-video",
                         "video_audio": "video-to-audio", "mesh": "image-to-3d", "gsplat": "image-to-3d",
-                        "pbr_text": "text-to-image",
+                        "describe_image": "vision", "pbr_text": "text-to-image",
                         **dict.fromkeys(TEXT_IMAGE_COUNTS, "text-to-image")}.get(operation, "image-to-image")
             allowed = catalog["roles"][role] if role else catalog["categories"][category]
             if endpoint not in allowed and endpoint not in studio_models.MODELS.get(operation, {}):
@@ -1664,7 +1767,7 @@ class Workspace:
                     except (ValueError, TypeError):
                         map_types = None
                 return self.save_text_images(project, outputs["9"]["images"], map_types=map_types, job=job)
-            if job["operation"] == "llm_partner":
+            if job["operation"] in ("llm_partner", "describe_image"):
                 raw_text = outputs.get("9", {}).get("text", [])
                 text_content = "\n".join(str(item) for item in raw_text) if isinstance(raw_text, list) else str(raw_text)
                 target = directory / (job["id"] + ".txt")
@@ -1674,7 +1777,7 @@ class Workspace:
                 endpoint = snapshot.get("request", {}).get("endpoint") or inputs4.get("model") or inputs4.get("provider")
                 stage = {
                     "id": job["id"],
-                    "operation": "llm_partner",
+                    "operation": job["operation"],
                     "media_type": "text",
                     "file": target.name,
                     "text": text_content,

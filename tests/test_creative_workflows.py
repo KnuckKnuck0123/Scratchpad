@@ -374,3 +374,124 @@ def test_gsplat_node_render_extracts_ply_url_and_strips_idol_prompt(monkeypatch)
     _, url_sam = render_cls.render("fal-ai/sam-3/3d-objects", "chair", "{}", image_1=fake_img)
     assert url_sam == "https://v3b.fal.media/files/sam.ply"
     assert submitted[1][1]["prompt"] == "chair"
+
+
+
+def test_local_collage_composes_rgba_layers_graph_and_bundle_roundtrip(tmp_path):
+    ws, project, stages = _workspace_with_images(tmp_path, count=2)
+    pdir = ws.path(project["id"])
+    # Make a third RGBA transparent cutout image
+    cutout_path = pdir / "cutout.png"
+    rgba = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+    for x in range(40, 160):
+        for y in range(40, 160):
+            rgba.putpixel((x, y), (220, 60, 40, 255))
+    rgba.save(cutout_path)
+    project["stages"].append({"id": "cut1", "file": "cutout.png", "operation": "cutout", "width": 200, "height": 200})
+    ws.save(project)
+
+    layout = {
+        "bg": "transparent",
+        "layers": [
+            {"x": 0.04, "y": 0.06, "w": 0.4, "z": 0},
+            {"x": 0.48, "y": 0.1, "w": 0.4, "z": 1},
+            {"x": 0.25, "y": 0.3, "w": 0.35, "z": 2},
+        ],
+    }
+    rid = f"recipe-{uuid.uuid4()}"
+    req = {
+        "operation": "local_collage",
+        "stages": [*stages, "cut1"],
+        "collage_layout": layout,
+        "recipe_id": rid,
+    }
+    graph = ws.graph(ws.run_context(project, req), req, "col1")
+    assert graph["20"]["class_type"] == "EmptyImage"
+    assert any(n["class_type"] == "ImageCompositeMasked" for n in graph.values())
+
+    updated = ws.run(project, req)
+    out_stage = updated["stages"][-1]
+    assert out_stage["operation"] == "local_collage"
+    assert out_stage["width"] == 1280 and out_stage["height"] == 960
+    with Image.open(pdir / out_stage["file"]) as out_img:
+        assert out_img.mode == "RGBA"
+        assert out_img.getpixel((0, 0))[3] == 0
+
+    # Light background produces opaque RGB PNG
+    req_light = {**req, "collage_layout": {"bg": "light", "layers": layout["layers"][:2]}, "stages": stages}
+    updated2 = ws.run(updated, req_light)
+    with Image.open(pdir / updated2["stages"][-1]["file"]) as light_img:
+        assert light_img.mode == "RGB"
+        assert light_img.getpixel((0, 0)) == (244, 243, 239)
+
+    updated2["canvas"]["recipes"] = [{
+        "id": rid,
+        "type": "collage-node",
+        "position": {"x": 100, "y": 100},
+        "inputs": [*stages, "cut1"],
+        "collage_layout": layout,
+    }]
+    archive = tmp_path / "collage-bundle.zip"
+    export_bundle(ws.path(updated2["id"]), updated2, archive)
+    imported = import_bundle(ws.projects, archive)
+    assert imported["canvas"]["recipes"][0]["collage_layout"]["bg"] == "transparent"
+    assert len(imported["canvas"]["recipes"][0]["collage_layout"]["layers"]) == 3
+
+
+def test_describe_image_validation_graph_caption_extract_and_poll(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    import update_fal_catalog
+
+    assert "vision" in update_fal_catalog.SUPPORTED_CATEGORIES
+
+    ws, project, _ = _workspace_with_images(tmp_path, count=1)
+    florence_ep = "fal-ai/florence-2-large/more-detailed-caption"
+    moon_ep = "fal-ai/moondream3-preview/caption"
+    studio_models.validate_model("describe_image", florence_ep)
+    studio_models.validate_model("describe_image", moon_ep)
+
+    req = {
+        "operation": "describe_image",
+        "endpoint": florence_ep,
+        "input_stage": "source",
+        "recipe_id": "desc-card",
+    }
+    graph = ws.graph(ws.run_context(project, req), req, "desc1")
+    assert graph["4"]["inputs"]["endpoint"] == florence_ep
+    assert graph["9"]["class_type"] == "PreviewAny"
+
+    # Mock ScratchpadFalRender caption extraction for both "results" (Florence-2) and "output" (Moondream 3)
+    monkeypatch.setitem(sys.modules, "comfy_execution.utils", types.SimpleNamespace(get_executing_context=lambda: None))
+    monkeypatch.setitem(sys.modules, "comfy_execution", types.SimpleNamespace(utils=sys.modules["comfy_execution.utils"]))
+
+    class FakeClient:
+        def upload(self, data, mime, file_name=None):
+            return "https://fal.media/files/img.png"
+
+        def submit(self, endpoint, arguments):
+            payload = {"results": "Brutalist oak table in morning light."} if "florence" in endpoint else {"output": "Minimal ceramic vessel."}
+            return types.SimpleNamespace(get=lambda: payload)
+
+    nodes = scratchpad_nodes.node_classes(types.SimpleNamespace(client=lambda pid: FakeClient()))
+    render_cls = nodes["ScratchpadFalRender"]()
+    import torch
+    fake_img = torch.zeros((1, 8, 8, 3))
+    _, txt1 = render_cls.render(florence_ep, "", "{}", image_1=fake_img)
+    _, txt2 = render_cls.render(moon_ep, "", "{}", image_1=fake_img)
+    assert txt1 == "Brutalist oak table in morning light."
+    assert txt2 == "Minimal ceramic vessel."
+
+    # Verify _poll_single_job saves .txt stage with operation="describe_image"
+    ws.api = lambda route, payload=None: {"prompt_id": "p-desc"} if payload else {
+        "p-desc": {"status": {"status_str": "success"}, "outputs": {"9": {"text": [txt1]}}}
+    }
+    quote = ws.quote(project, req)
+    project = ws.run(project, {**req, "quote_token": quote["token"]})
+    res = ws.poll(project)
+    st = res["stages"][-1]
+    assert st["operation"] == "describe_image"
+    assert st["media_type"] == "text"
+    assert st["text"] == txt1
+    assert (ws.path(project["id"]) / st["file"]).read_text(encoding="utf-8") == txt1

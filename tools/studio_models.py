@@ -153,6 +153,10 @@ GSPLAT_MODELS = {
     "speridlabs/idol/max": "Idol Max (3DGS)",
     "speridlabs/idol/max/turbo": "Idol Max Turbo (3DGS)",
 }
+DESCRIBE_MODELS = {
+    "fal-ai/florence-2-large/more-detailed-caption": "Florence-2 Detailed Caption",
+    "fal-ai/moondream3-preview/caption": "Moondream 3 Caption",
+}
 
 LLM_MODELS = {
     "gemini-2.5-flash": "Gemini 2.5 Flash (Fast)",
@@ -177,6 +181,7 @@ OPERATION_CATEGORY = {
     "depth": "image-to-image",
     "material_id": "image-to-image",
     "detect": "image-to-image",
+    "describe_image": "vision",
     "pbr_text": "text-to-image",
     "pbr_extract": "image-to-image",
     "multi_ref": "image-to-image",
@@ -205,6 +210,7 @@ MODELS = {
     "depth": DEPTH_MODELS,
     "material_id": MATERIAL_ID_MODELS,
     "detect": DETECT_MODELS,
+    "describe_image": DESCRIBE_MODELS,
     "pbr_text": PBR_TEXT_MODELS,
     "pbr_extract": PBR_EXTRACT_MODELS,
     "multi_ref": MULTI_REF_MODELS,

@@ -457,6 +457,37 @@ function recipeInputs(item, definition) {
   return [project?.active_base || "source"];
 }
 
+function defaultCollageLayout(count, preset = "grid") {
+  const presets = {
+    grid: [
+      { x: 0.04, y: 0.06, w: 0.44, z: 0 },
+      { x: 0.52, y: 0.06, w: 0.44, z: 1 },
+      { x: 0.04, y: 0.52, w: 0.44, z: 2 },
+      { x: 0.52, y: 0.52, w: 0.44, z: 3 },
+    ],
+    row: [
+      { x: 0.03, y: 0.18, w: 0.29, z: 0 },
+      { x: 0.35, y: 0.18, w: 0.29, z: 1 },
+      { x: 0.67, y: 0.18, w: 0.29, z: 2 },
+      { x: 0.35, y: 0.55, w: 0.29, z: 3 },
+    ],
+    hero: [
+      { x: 0.04, y: 0.06, w: 0.62, z: 0 },
+      { x: 0.7, y: 0.06, w: 0.26, z: 1 },
+      { x: 0.7, y: 0.38, w: 0.26, z: 2 },
+      { x: 0.7, y: 0.68, w: 0.26, z: 3 },
+    ],
+    stack: [
+      { x: 0.06, y: 0.06, w: 0.5, z: 0 },
+      { x: 0.28, y: 0.22, w: 0.48, z: 1 },
+      { x: 0.46, y: 0.4, w: 0.48, z: 2 },
+      { x: 0.12, y: 0.52, w: 0.42, z: 3 },
+    ],
+  };
+  const chosen = presets[preset] || presets.grid;
+  return chosen.slice(0, Math.max(1, count)).map((l) => ({ ...l }));
+}
+
 function buildRecipeRequest(item, definition) {
   const allowVideo = !!definition.video_input;
   const rawSelected = definition.text_only ? [] : recipeInputs(item, definition).filter(Boolean);
@@ -481,6 +512,9 @@ function buildRecipeRequest(item, definition) {
   }
   if (definition.operation === "local_crop" && item.crop_rect) {
     req.crop_rect = item.crop_rect;
+  }
+  if (definition.operation === "local_collage" && item.collage_layout) {
+    req.collage_layout = item.collage_layout;
   }
   if (definition.operation === "local_last_frame") {
     req.frame_position = item.frame_position || "last";
@@ -542,6 +576,9 @@ async function addRecipe(definition, inputStage = null, customPosition = null) {
   };
   if (definition.multi_inputs) {
     item.inputs = inputStage && !isTextInput ? [inputStage.id] : [];
+  }
+  if (definition.operation === "local_collage") {
+    item.collage_layout = { bg: "dark", layers: defaultCollageLayout(2, "grid") };
   }
   if (definition.operation === "camera_angle") {
     item.horizontal_angle = 45;
@@ -930,6 +967,14 @@ function renderInspector() {
 
   // Actions section
   const actionSection = element("div", undefined, "inspector-section");
+  const hasUpstream = [item.input, ...(Array.isArray(item.inputs) ? item.inputs : []), item.reference_source, item.prompt_source]
+    .some((v) => typeof v === "string" && v.startsWith("recipe:"));
+  if (hasUpstream && !["image_node", "prompt_node", "sticky_note", "section_frame", "wipe_compare"].includes(definition.operation) && typeof window.runChainToCard === "function") {
+    const chainBtn = element("button", undefined, "primary-btn");
+    setButtonContent(chainBtn, "sparkles", "Run Chain to Here", 13);
+    chainBtn.onclick = guarded(() => window.runChainToCard(item.id));
+    actionSection.append(chainBtn);
+  }
   if (definition.mask || definition.operation === "segment" || definition.operation === "background") {
     const maskBtn = element("button", "Edit Selection Mask");
     maskBtn.onclick = guarded(async () => {
@@ -953,6 +998,7 @@ function renderInspector() {
       { label: "Change Angle", id: "camera-angle", op: "camera_angle", icon: "box" },
       { label: "Expand", id: "outpaint", op: "outpaint", icon: "maximize2" },
       { label: "Relight", id: "relight", op: "relight", icon: "sparkles" },
+      { label: "Describe Image", id: "describe-image", op: "describe_image", icon: "sparkles" },
       { label: "Masked Edit", op: "edit", icon: "mask" },
       { label: "Depth", op: "depth", icon: "layers" },
       { label: "Video", op: "video", icon: "video" },
@@ -1523,6 +1569,10 @@ function makeRecipeCard(item, definition) {
       text = "Extract Free";
     } else if (op === "local_video_join") {
       text = "Join Clips Free";
+    } else if (op === "local_collage") {
+      text = "Build Collage · Free";
+    } else if (op === "describe_image") {
+      text = "Describe";
     } else if (["cutout", "compare", "local_canny", "local_upscale"].includes(definition.operation)) {
       text = definition.operation === "compare" ? "Build Board" : "Run Free";
     } else {
@@ -1541,6 +1591,7 @@ function makeRecipeCard(item, definition) {
   runButton.onclick = guarded(async () => {
     if (typeof window.jobForRecipe === "function" && window.jobForRecipe(item.id)) return;
     $("error").hidden = true;
+    if (op === "local_collage") delete item._editCollageLayout;
     await saveMask(); await saveCanvas();
     if (definition.reference === true && !item.reference_file && !item.reference_source) {
       throw new Error("Wire an Image card to the amber REF port or add a style reference in the Inspector.");
@@ -1596,11 +1647,12 @@ function makeRecipeCard(item, definition) {
 
   body.append(actions);
 
-  let llmOutputBox, llmOutput, copyOutputBtn, fanoutBtn;
-  if (isLlm) {
+  const isDescribe = op === "describe_image";
+  let llmOutputBox, llmOutput, copyOutputBtn, fanoutBtn, toPromptBtn;
+  if (isLlm || isDescribe) {
     llmOutputBox = element("div", undefined, "llm-output-box");
     llmOutputBox.hidden = true;
-    const outLabel = element("label", "Output");
+    const outLabel = element("label", isDescribe ? "Extracted Prompt" : "Output");
     llmOutput = element("textarea", undefined, "llm-output");
     llmOutput.rows = 4;
     llmOutput.readOnly = true;
@@ -1620,22 +1672,41 @@ function makeRecipeCard(item, definition) {
         document.execCommand("copy");
       }
     };
-    fanoutBtn = element("button");
-    fanoutBtn.type = "button";
-    setButtonContent(fanoutBtn, "columns", "Fan Out…", 12);
-    fanoutBtn.onclick = () => {
-      if (typeof openFanoutDialog === "function") {
-        openFanoutDialog({
-          operation: item.input ? "sketch_render" : "text_image",
-          prompt: llmOutput.value || item.prompt || "",
-          promptSource: "recipe:" + item.id,
-          inputStage: item.input || "source",
-          sourceCardId: item.id,
-          label: definition.title,
-        });
+    toPromptBtn = element("button");
+    toPromptBtn.type = "button";
+    setButtonContent(toPromptBtn, "send", "→ Shared Prompt", 12);
+    toPromptBtn.onclick = guarded(async () => {
+      if (!llmOutput.value) return;
+      const pDef = recipeDefinitions.find((r) => r.id === "prompt-node" || r.operation === "prompt_node");
+      if (!pDef) return;
+      const pos = { x: card.offsetLeft + card.offsetWidth + 72, y: card.offsetTop };
+      const created = await addRecipe(pDef, null, pos);
+      if (created) {
+        created.prompt = llmOutput.value;
+        render();
+        await saveCanvas();
       }
-    };
-    outActions.append(copyOutputBtn, fanoutBtn);
+    });
+    if (isLlm) {
+      fanoutBtn = element("button");
+      fanoutBtn.type = "button";
+      setButtonContent(fanoutBtn, "columns", "Fan Out…", 12);
+      fanoutBtn.onclick = () => {
+        if (typeof openFanoutDialog === "function") {
+          openFanoutDialog({
+            operation: item.input ? "sketch_render" : "text_image",
+            prompt: llmOutput.value || item.prompt || "",
+            promptSource: "recipe:" + item.id,
+            inputStage: item.input || "source",
+            sourceCardId: item.id,
+            label: definition.title,
+          });
+        }
+      };
+      outActions.append(copyOutputBtn, toPromptBtn, fanoutBtn);
+    } else {
+      outActions.append(copyOutputBtn, toPromptBtn);
+    }
     llmOutputBox.append(outLabel, outActions);
     body.append(llmOutputBox);
   }
@@ -1677,6 +1748,49 @@ function makeRecipeCard(item, definition) {
   if (definition.multi_inputs) {
     multiRefPill = element("div", `Wire 1–${definition.multi_inputs} reference images · 0 connected`, "video-join-pill");
     body.insertBefore(multiRefPill, actions);
+  }
+  let collagePresetRow = null, collageBgBtns = null, collageEditBtn = null;
+  if (op === "local_collage") {
+    collagePresetRow = element("div", undefined, "card-preset-row");
+    for (const [key, label] of [["grid", "Grid"], ["row", "Row"], ["hero", "Hero"], ["stack", "Stack"]]) {
+      const btn = element("button", label, "preset-chip card-preset-btn");
+      btn.type = "button";
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const cnt = Math.max(2, recipeInputs(item, definition).filter(Boolean).length);
+        item.collage_layout ||= { bg: "dark", layers: [] };
+        item.collage_layout.layers = defaultCollageLayout(cnt, key);
+        item._editCollageLayout = true;
+        renderRecipeCards();
+        saveSoon();
+      };
+      collagePresetRow.append(btn);
+    }
+    collageBgBtns = {};
+    for (const [bgVal, bgLabel] of [["dark", "Dark"], ["light", "Light"], ["transparent", "Alpha"]]) {
+      const btn = element("button", bgLabel, "preset-chip card-preset-btn");
+      btn.type = "button";
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        item.collage_layout ||= { bg: "dark", layers: defaultCollageLayout(2, "grid") };
+        item.collage_layout.bg = bgVal;
+        item._editCollageLayout = true;
+        renderRecipeCards();
+        saveSoon();
+      };
+      collageBgBtns[bgVal] = btn;
+      collagePresetRow.append(btn);
+    }
+    collageEditBtn = element("button", "Edit Layout", "preset-chip card-preset-btn");
+    collageEditBtn.type = "button";
+    collageEditBtn.hidden = true;
+    collageEditBtn.onclick = (e) => {
+      e.stopPropagation();
+      item._editCollageLayout = !item._editCollageLayout;
+      renderRecipeCards();
+    };
+    collagePresetRow.append(collageEditBtn);
+    body.insertBefore(collagePresetRow, actions);
   }
   let anglePresetBtns = null;
   if (op === "camera_angle") {
@@ -1902,6 +2016,14 @@ function makeRecipeCard(item, definition) {
     };
     wipeStage.append(wipeBeforeImg, wipeAfterImg, element("span", "BEFORE", "wipe-badge before"), element("span", "AFTER", "wipe-badge after"), wipeDivider);
     nodeMedia.append(wipeStage);
+  }
+
+  let collageStage;
+  if (op === "local_collage") {
+    collageStage = element("div", undefined, "collage-stage");
+    collageStage.hidden = true;
+    collageStage.onpointerdown = (e) => e.stopPropagation();
+    nodeMedia.append(collageStage);
   }
 
   let inlineMeshStage, inlineMeshBtn;
@@ -2138,7 +2260,7 @@ function makeRecipeCard(item, definition) {
     videoScrubBar, videoScrubRange, videoTimeLabel, videoGrabBtn,
     syncVideoButtons, mediaCaptionBar, emptyBox, dropZone, fileInput,
     markupCanvas, markupToolbar, toggleMarkupMode, syncMarkupOverlayGeometry,
-    cropStage, cropImg, cropBox, wipeStage, wipeBeforeImg, wipeAfterImg, wipeDivider,
+    cropStage, cropImg, cropBox, collageStage, collagePresetRow, collageBgBtns, collageEditBtn, wipeStage, wipeBeforeImg, wipeAfterImg, wipeDivider,
     inlineMeshStage, inlineMeshBtn, titleSpan,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
     framePosBtns, frameTimeChip, videoJoinPill, multiRefPill, anglePresetBtns, outpaintPresetBtns, relightPresetBtns,
@@ -2339,7 +2461,7 @@ function renderRecipeCards() {
     const hasVariations = (definition.text_only && !definition.media_type && batch.length > 0) || (isPbr && batch.length > 1);
     if ((definition.text_only && !definition.media_type) || isPbr) renderVariations(parts.variants, hasVariations ? batch : []);
     if (parts.quickMarkupBtn) {
-      const canMarkup = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only && !parts.cropStage && !parts.wipeStage && !parts.sketch && !hasVariations && !["mesh", "gsplat"].includes(op));
+      const canMarkup = !!(stage && stage.file && (stage.media_type || "image") === "image" && !definition.text_only && !parts.cropStage && !parts.wipeStage && !parts.sketch && !hasVariations && !["mesh", "gsplat", "local_collage"].includes(op));
       parts.quickMarkupBtn.hidden = !canMarkup;
       if (!canMarkup && parts.toggleMarkupMode) parts.toggleMarkupMode(false);
       else if (canMarkup && parts.card.classList.contains("is-markup-active") && parts.syncMarkupOverlayGeometry) {
@@ -2371,10 +2493,84 @@ function renderRecipeCards() {
     parts.activeStage = stage && (stage.media_type || "image") === "image" ? stage : null;
     parts.beforeStage = beforeStage;
 
-    const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && (!!stage || (!!definition.media_type && !definition.video_input && !definition.text_only)) && stage?.media_type !== "video";
+    const showCollageEditor = !!(op === "local_collage" && parts.collageStage && (!stage || item._editCollageLayout));
+    const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && !showCollageEditor && (!!stage || (!!definition.media_type && !definition.video_input && !definition.text_only)) && stage?.media_type !== "video";
     parts.image.hidden = !showImage || (["mesh", "gsplat"].includes(op) && inlineMeshViewers.has(item.id));
     if (parts.dropZone) parts.dropZone.hidden = !!(op === "image_node" && stage);
     if (parts.inlineMeshBtn) parts.inlineMeshBtn.hidden = !(["mesh", "gsplat"].includes(op) && ["mesh", "gsplat"].includes(stage?.media_type) && !inlineMeshViewers.has(item.id));
+    if (parts.collageStage) {
+      const refs = (Array.isArray(item.inputs) ? item.inputs : []).map(resolveInputStageRef).filter(Boolean);
+      const layerFiles = refs.map((ref) => ref === "source" ? "source.png" : project.stages.find((s) => s.id === ref)?.file).filter(Boolean);
+      const showCollage = !!(showCollageEditor && layerFiles.length);
+      parts.collageStage.hidden = !showCollage;
+      if (parts.collageEditBtn) {
+        parts.collageEditBtn.hidden = !stage;
+        parts.collageEditBtn.textContent = item._editCollageLayout ? "View Output" : "Edit Layout";
+      }
+      if (parts.collageBgBtns) {
+        const bgCur = item.collage_layout?.bg || "dark";
+        for (const [k, btn] of Object.entries(parts.collageBgBtns)) btn.classList.toggle("active", k === bgCur);
+      }
+      if (showCollage) {
+        item.collage_layout ||= { bg: "dark", layers: defaultCollageLayout(layerFiles.length, "grid") };
+        while (item.collage_layout.layers.length < layerFiles.length) {
+          const idx = item.collage_layout.layers.length;
+          item.collage_layout.layers.push(defaultCollageLayout(4, "grid")[idx % 4]);
+        }
+        parts.collageStage.dataset.bg = item.collage_layout.bg || "dark";
+        parts.collageStage.replaceChildren();
+        layerFiles.forEach((fname, idx) => {
+          const layer = item.collage_layout.layers[idx];
+          const box = element("div", undefined, "collage-layer");
+          box.style.left = (layer.x * 100) + "%";
+          box.style.top = (layer.y * 100) + "%";
+          box.style.width = (layer.w * 100) + "%";
+          box.style.zIndex = String((layer.z ?? idx) + 1);
+          const lImg = element("img");
+          lImg.src = media(fname);
+          lImg.alt = "Layer " + (idx + 1);
+          const handle = element("span", undefined, "collage-scale-handle");
+          box.append(lImg, handle);
+          box.onpointerdown = (e) => {
+            e.stopPropagation();
+            const isScale = e.target === handle;
+            const maxZ = Math.max(0, ...item.collage_layout.layers.map((l) => Number(l.z) || 0));
+            layer.z = maxZ + 1;
+            box.style.zIndex = String(layer.z + 1);
+            box.classList.add("is-active");
+            const bounds = parts.collageStage.getBoundingClientRect();
+            const start = { ...layer };
+            const sx = e.clientX, sy = e.clientY;
+            box.setPointerCapture(e.pointerId);
+            const onMove = (ev) => {
+              if (!bounds.width || !bounds.height) return;
+              const dx = (ev.clientX - sx) / bounds.width;
+              const dy = (ev.clientY - sy) / bounds.height;
+              if (isScale) {
+                layer.w = +Math.max(0.12, Math.min(0.96, start.w + dx)).toFixed(4);
+                box.style.width = (layer.w * 100) + "%";
+              } else {
+                layer.x = +Math.max(-0.2, Math.min(0.92, start.x + dx)).toFixed(4);
+                layer.y = +Math.max(-0.2, Math.min(0.92, start.y + dy)).toFixed(4);
+                box.style.left = (layer.x * 100) + "%";
+                box.style.top = (layer.y * 100) + "%";
+              }
+            };
+            const onUp = () => {
+              box.classList.remove("is-active");
+              box.removeEventListener("pointermove", onMove);
+              box.removeEventListener("pointerup", onUp);
+              box.removeEventListener("pointercancel", onUp);
+              saveSoon();
+            };
+            box.addEventListener("pointermove", onMove);
+            box.addEventListener("pointerup", onUp);
+            box.addEventListener("pointercancel", onUp);
+          };
+          parts.collageStage.append(box);
+        });
+      }
+    }
     if (parts.cropStage) {
       const srcRef = resolveInputStageRef(selected[0]);
       const srcStage = srcRef && srcRef !== "source" ? project.stages.find((s) => s.id === srcRef) : null;
@@ -2472,7 +2668,7 @@ function renderRecipeCards() {
       }
     }
 
-    parts.emptyBox.hidden = !!parts.sketch || showImage || !parts.video.hidden || hasVariations || (isTextMedia && !!stage) || !!(parts.dropZone) || !!(parts.cropStage && !parts.cropStage.hidden) || !!(parts.wipeStage && !parts.wipeStage.hidden);
+    parts.emptyBox.hidden = !!parts.sketch || showImage || !parts.video.hidden || hasVariations || (isTextMedia && !!stage) || !!(parts.dropZone) || !!(parts.cropStage && !parts.cropStage.hidden) || !!(parts.collageStage && !parts.collageStage.hidden) || !!(parts.wipeStage && !parts.wipeStage.hidden);
 
     if (isTextMedia && parts.llmOutputBox) {
       if (stage) {
@@ -2491,8 +2687,8 @@ function renderRecipeCards() {
     parts.send.hidden = isTextMedia || definition.text_only || !stage || !["image", "video"].includes(stage.media_type || "image") || stage.operation === "segment";
     parts.status.textContent = stage
       ? isTextMedia
-        ? "TEXT · " + (stage.provider || item.provider || "LLM").toUpperCase()
-        : ["video", "mesh"].includes(stage.media_type)
+        ? (op === "describe_image" ? "CAPTION · VISION" : "TEXT · " + (stage.provider || item.provider || "LLM").toUpperCase())
+        : ["video", "mesh", "gsplat"].includes(stage.media_type)
           ? stage.media_type.toUpperCase() + " · " + (stage.bytes / 1048576).toFixed(1) + " MB"
           : stage.width + " × " + stage.height
       : "";
@@ -2585,6 +2781,14 @@ function updateRunAllButton() {
   const scratchpadEl = $("scratchpad");
   if (!project || (scratchpadEl && !scratchpadEl.hidden)) {
     btn.hidden = true;
+    return;
+  }
+  const waves = typeof window.buildPipelineWaves === "function" ? window.buildPipelineWaves(null) : [];
+  if (waves.length > 1) {
+    const chainTotal = waves.flat().length;
+    setButtonContent(btn, "sparkles", "Run Chain (" + chainTotal + ")", 14);
+    btn.hidden = false;
+    btn.disabled = (typeof opening !== "undefined" && opening);
     return;
   }
   const { entries, unrenderedCount, totalRunnable } = getRunnableBatchEntries();

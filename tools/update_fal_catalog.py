@@ -30,6 +30,7 @@ SUPPORTED_CATEGORIES = (
     "video-to-video",
     "video-to-audio",
     "audio-to-video",
+    "vision",
     "text-to-3d",
     "image-to-3d",
     "3d-to-3d",

@@ -36,7 +36,7 @@ function buildStageObjForNode(nodeEl) {
   if (!key || !project) return null;
   const fromRecipe = project.canvas?.recipes?.find((r) => r.id === key);
   const fromDef = fromRecipe && recipeDefinitions.find((d) => d.id === fromRecipe.type);
-  const isTextSource = fromDef?.operation === "llm_partner" || fromDef?.operation === "prompt_node";
+  const isTextSource = fromDef?.operation === "llm_partner" || fromDef?.operation === "prompt_node" || fromDef?.operation === "describe_image";
   const isVideoSource = fromDef?.media_type === "video";
   const resolved = resolveWireOutputRef({ fromKey: key, fromRecipe, isTextSource, isVideoSource });
   if (resolved.error) return { error: resolved.error };
@@ -86,6 +86,27 @@ window.openCardContextMenu = function openCardContextMenu(nodeEl, clientX, clien
       },
     });
     items.push({ label: "Duplicate card", icon: "copy", run: guarded(() => duplicateRecipe(recipe)) });
+    if (!["image_node", "prompt_node", "sticky_note", "section_frame", "wipe_compare"].includes(def.operation)) {
+      const hasUp = [recipe.input, ...(Array.isArray(recipe.inputs) ? recipe.inputs : []), recipe.reference_source, recipe.prompt_source]
+        .some((v) => typeof v === "string" && v.startsWith("recipe:"));
+      if (hasUp && typeof window.runChainToCard === "function") {
+        items.push({ label: "Run Chain to Here", icon: "sparkles", run: guarded(() => window.runChainToCard(recipe.id)) });
+      }
+    }
+    if (stage?.file && (stage.media_type || "image") === "image" && !def.text_only) {
+      const descDef = recipeDefinitions.find((d) => d.id === "describe-image" || d.operation === "describe_image");
+      if (descDef) {
+        items.push({
+          label: "Describe Image → Prompt",
+          icon: "sparkles",
+          run: guarded(async () => {
+            const dropPos = { x: nodeEl.offsetLeft + nodeEl.offsetWidth + 72, y: nodeEl.offsetTop };
+            const created = await addRecipe(descDef, stage, dropPos);
+            if (created && typeof selectCard === "function") selectCard(created.id);
+          }),
+        });
+      }
+    }
     if (stage?.file && stage.media_type === "video") {
       const lastFrameDef = recipeDefinitions.find((d) => d.id === "last-frame" || d.operation === "local_last_frame");
       if (lastFrameDef) {
@@ -205,6 +226,8 @@ window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, 
         { label: "Change Angle", id: "camera-angle", op: "camera_angle", dot: "dot-visualize" },
         { label: "Expand / Outpaint", id: "outpaint", op: "outpaint", dot: "dot-edit" },
         { label: "Relight", id: "relight", op: "relight", dot: "dot-edit" },
+        { label: "Collage / Moodboard", id: "collage-node", op: "local_collage", dot: "dot-free" },
+        { label: "Describe Image", id: "describe-image", op: "describe_image", dot: "dot-think" },
         { label: "Sketch to Render", op: "sketch_render", dot: "dot-visualize" },
         { label: "Muse Video 2 (Audio)", op: "video", endpoint: "meta/muse-video-2/image-to-video", dot: "dot-media" },
         { label: "Ref to Video", id: "ref-video", op: "ref_video", dot: "dot-media" },
@@ -412,7 +435,7 @@ function startWireDrag(event, portOut) {
   const fromKey = fromNode.dataset.node;
   const fromRecipe = project.canvas.recipes?.find(r => r.id === fromKey);
   const fromDef = fromRecipe && recipeDefinitions.find(d => d.id === fromRecipe.type);
-  const isTextSource = fromDef?.operation === "llm_partner" || fromDef?.operation === "prompt_node";
+  const isTextSource = fromDef?.operation === "llm_partner" || fromDef?.operation === "prompt_node" || fromDef?.operation === "describe_image";
   const isVideoSource = fromDef?.media_type === "video";
 
   const x1 = fromNode.offsetLeft + fromNode.offsetWidth;
@@ -956,6 +979,7 @@ function collectCommandItems(query) {
       { group: "Actions", label: "Fit Canvas", meta: "View", dot: "dot-source", run: () => $("fit")?.click() },
       { group: "Actions", label: "Tidy Layout", meta: "View", dot: "dot-source", run: () => $("tidy-canvas")?.click() },
       { group: "Actions", label: "Compare Models (Fan Out)", meta: "Batch", dot: "dot-visualize", run: () => $("toolbar-fanout")?.click() },
+      { group: "Actions", label: "Run Pipeline (All Chains)", meta: "Batch", dot: "dot-visualize", run: guarded(() => window.runPipelineWaves?.(window.buildPipelineWaves?.(null))) },
       { group: "Actions", label: "Export Pin-Up Sheet (PNG)", meta: "Export", dot: "dot-free", run: () => window.exportPinupSheet?.() },
     );
   }

@@ -7,7 +7,7 @@ from PIL import Image
 from studio_models import FLUX_DEV, FLUX_KREA, FLUX_3_FIRST_LAST, FLUX_3_MAX_KEYFRAMES, KREA_3, MUSE_VIDEO_2, NANO_BANANA_3, SCHNELL, SEEDANCE_FLASH, SEEDANCE_GLOBAL, TOPAZ_CREATIVE, VEO_31_FAST_FIRST_LAST, VEO_31_FIRST_LAST, Z_IMAGE
 
 
-LOCAL_OPERATIONS = {"cutout", "export", "compare", "local_upscale", "local_canny", "local_crop", "local_last_frame", "local_video_join"}
+LOCAL_OPERATIONS = {"cutout", "export", "compare", "local_upscale", "local_canny", "local_crop", "local_collage", "local_last_frame", "local_video_join"}
 
 
 def estimate(graph, input_dir):
@@ -81,6 +81,8 @@ def estimate(graph, input_dir):
         basis = "Relighting metered per request on Fal."
     elif endpoint.startswith("speridlabs/idol") or endpoint == "fal-ai/sam-3/3d-objects":
         basis = "3D Gaussian Splat (.ply) generation metered per request on Fal."
+    elif "more-detailed-caption" in endpoint or "moondream3-preview/caption" in endpoint:
+        basis = "Vision captioning / reverse-prompting metered per image on Fal."
     elif endpoint == "fal-ai/trellis-2":
         resolution = settings.get("resolution")
         amount = {512: 0.25, 1024: 0.30, 1536: 0.35}.get(resolution)

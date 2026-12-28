@@ -44,6 +44,7 @@ const DEFAULT_OPERATION_CATEGORIES = {
   depth: "image-to-image",
   material_id: "image-to-image",
   detect: "image-to-image",
+  describe_image: "vision",
   pbr_text: "text-to-image",
   pbr_extract: "image-to-image",
 };
@@ -2662,6 +2663,13 @@ if ($("toolbar-run-all")) {
     $("error").hidden = true;
     await saveMask();
     await saveCanvas();
+    if (typeof window.buildPipelineWaves === "function" && typeof window.runPipelineWaves === "function") {
+      const waves = window.buildPipelineWaves(null);
+      if (waves.length > 1) {
+        await window.runPipelineWaves(waves);
+        return;
+      }
+    }
     if (typeof getRunnableBatchEntries !== "function" || typeof window.submitBatchRun !== "function") return;
     const { entries, autoCompareRecipeId } = getRunnableBatchEntries();
     if (!entries.length) return;

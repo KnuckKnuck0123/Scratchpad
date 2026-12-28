@@ -55,7 +55,7 @@ function materializeTemplateCards(template) {
         const srcIdx = Number(card.link_from);
         const srcDef = cardDefAt(srcIdx);
         const mapped = mapRef(srcIdx, "");
-        if (srcDef?.operation === "llm_partner") {
+        if (srcDef?.operation === "llm_partner" || srcDef?.operation === "describe_image" || srcDef?.operation === "prompt_node") {
           promptSourceValue = mapped;
         } else {
           inputValue = mapped;
@@ -73,6 +73,14 @@ function materializeTemplateCards(template) {
       endpoint: card.endpoint || def?.endpoint,
       position: { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) },
     };
+    if (card.title) item.title = card.title;
+    if (card.horizontal_angle !== undefined) item.horizontal_angle = card.horizontal_angle;
+    if (card.vertical_angle !== undefined) item.vertical_angle = card.vertical_angle;
+    if (card.zoom !== undefined) item.zoom = card.zoom;
+    if (card.lighting_style) item.lighting_style = card.lighting_style;
+    if (card.light_direction) item.light_direction = card.light_direction;
+    if (card.aspect_ratio) item.aspect_ratio = card.aspect_ratio;
+    if (card.collage_layout) item.collage_layout = card.collage_layout;
     if (inputsValue) item.inputs = inputsValue;
     if (promptSourceValue) item.prompt_source = promptSourceValue;
     if (card.provider || def?.operation === "llm_partner") {
