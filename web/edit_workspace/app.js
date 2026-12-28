@@ -1724,10 +1724,12 @@ function renderModelCatalog() {
     topPicksHost.hidden = !showTopPicks;
     if (showTopPicks) {
       const currentValue = modelCatalogContext.select?.value || "";
+      const targetCardId = modelCatalogContext.select?.closest?.(".node")?.dataset?.node;
+      const cardBusy = !!(opening || (targetCardId && window.jobForRecipe?.(targetCardId)));
       topPicksHost.replaceChildren(...curatedList.map(model => {
         const card = element("button", undefined, "top-pick-card" + (model.id === currentValue ? " active" : ""));
         card.type = "button";
-        card.disabled = !!project?.job;
+        card.disabled = cardBusy;
         const head = element("div", undefined, "top-pick-head");
         head.append(element("strong", model.label));
         if (model.id === currentValue && typeof uiIcon === "function") {
@@ -1790,7 +1792,8 @@ function renderModelCatalog() {
     if (canUseInNode) {
       const use = element("button", "Use model", isCurated ? "primary-btn" : "");
       use.setAttribute("aria-label", "Use " + model.label);
-      use.disabled = !!project?.job;
+      const targetCardId = modelCatalogContext.select?.closest?.(".node")?.dataset?.node;
+      use.disabled = !!(opening || (targetCardId && window.jobForRecipe?.(targetCardId)));
       use.onclick = () => {
         const select = modelCatalogContext.select;
         if (![...select.options].some(o => o.value === model.id)) {
@@ -1803,7 +1806,7 @@ function renderModelCatalog() {
       row.append(use);
     } else if (!modelCatalogContext && project && ["text-to-image", "image-to-image", "image-to-video", "image-to-3d"].includes(model.category)) {
       const addBtn = element("button", "Add card");
-      addBtn.disabled = !!project?.job;
+      addBtn.disabled = !!opening;
       addBtn.onclick = guarded(async () => {
         const recipeMap = {
           "text-to-image": "text-image",
@@ -1868,6 +1871,9 @@ async function catalog() {
   const cat = await api("catalog");
   modelChoices = cat.recipe_models;
   operationCategories = { ...DEFAULT_OPERATION_CATEGORIES, ...(cat.operation_categories || {}) };
+  if (!catalogModels.length || cat.count !== catalogModels.length) {
+    catalogModels = await api("models").catch(() => catalogModels);
+  }
   if ($("catalog-meta")) {
     $("catalog-meta").textContent = cat.count + " active Fal models · updated " + cat.generated.slice(0, 10) +
       (cat.status.refreshing ? " · refreshing…" : "");

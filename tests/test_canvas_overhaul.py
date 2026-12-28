@@ -278,3 +278,32 @@ def test_bundle_preserves_new_canvas_and_recipe_fields(tmp_path):
     assert c1["crop_rect"] == {"x": 0.1, "y": 0.2, "w": 0.6, "h": 0.5}
     assert c1["wipe_pos"] == 37.5
     assert c2["reference_source"] == "recipe:" + r1
+
+
+def test_auto_mapped_catalog_text_to_image_model_builds_graph_and_quotes(tmp_path):
+    ws = Workspace(tmp_path, "http://127.0.0.1:8188")
+    project = ws.create({"image": _png_b64((32, 24)), "name": "Catalog Auto-Map"})
+
+    # fal-ai/flux-2-pro is in catalog categories["text-to-image"] but NOT in curated TEXT_SINGLE.
+    req = {
+        "operation": "text_image",
+        "endpoint": "fal-ai/flux-2-pro",
+        "prompt": "Minimalist glass pavilion in soft morning fog",
+        "aspect_ratio": "4:3",
+    }
+    graph = ws.graph(ws.run_context(project, req), req, "auto-map-test")
+    assert graph["4"]["class_type"] == "ScratchpadFalRender"
+    assert graph["4"]["inputs"]["endpoint"] == "fal-ai/flux-2-pro"
+
+    quote = ws.quote(project, req)
+    assert quote["endpoint"] == "fal-ai/flux-2-pro"
+    assert quote["token"]
+
+    # text_image_four must stay strictly on verified multi-image TEXT_BATCH models.
+    with pytest.raises(ValueError, match="compatible model"):
+        ws.quote(project, {
+            "operation": "text_image_four",
+            "endpoint": "fal-ai/flux-2-pro",
+            "prompt": "Four variations",
+        })
+

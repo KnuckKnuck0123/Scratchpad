@@ -698,7 +698,7 @@ class Workspace:
             if not prompt:
                 raise ValueError("Describe the image you want to generate.")
             endpoint = data["endpoint"]
-            studio_models.validate_model(operation, endpoint)
+            studio_models.validate_model(operation, endpoint, self._catalog())
             target_size = ASPECT_SIZES.get(aspect_ratio, TEXT_IMAGE_SIZE)
             arguments = studio_models.text_arguments(
                 endpoint, target_size, TEXT_IMAGE_COUNTS[operation], aspect_ratio=aspect_ratio
