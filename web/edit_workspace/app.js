@@ -31,6 +31,7 @@ const DEFAULT_OPERATION_CATEGORIES = {
   background: "image-to-image",
   upscale: "image-to-image",
   video: "image-to-video",
+  video_edit: "video-to-video",
   mesh: "image-to-3d",
   depth: "image-to-image",
   material_id: "image-to-image",
@@ -458,7 +459,7 @@ function stageLabel(stage) {
     local_upscale: "Local Upscale", local_canny: "Canny Edge",
     gemini_render: "Gemini Render", llm_partner: "Design Partner",
     segment: "Selection", render: "Reference render", compare: "Comparison board",
-    video: "Video", mesh: "3D model",
+    video: "Video", video_edit: "Video Extend", local_last_frame: "Last Frame", local_video_join: "Joined Video", mesh: "3D model",
     depth: "Depth Map", material_id: "Material ID", detect: "Object Detection",
     pbr_text: "PBR Material", pbr_extract: "PBR Maps",
   };
@@ -1804,7 +1805,7 @@ function renderModelCatalog() {
         $("model-catalog-dialog").close();
       };
       row.append(use);
-    } else if (!modelCatalogContext && project && ["text-to-image", "image-to-image", "image-to-video", "image-to-3d"].includes(model.category)) {
+    } else if (!modelCatalogContext && project && ["text-to-image", "image-to-image", "image-to-video", "video-to-video", "image-to-3d"].includes(model.category)) {
       const addBtn = element("button", "Add card");
       addBtn.disabled = !!opening;
       addBtn.onclick = guarded(async () => {
@@ -1812,6 +1813,7 @@ function renderModelCatalog() {
           "text-to-image": "text-image",
           "image-to-image": "sketch-render",
           "image-to-video": "video",
+          "video-to-video": "video-edit",
           "image-to-3d": "mesh",
         };
         const def = recipeDefinitions.find(r => r.id === recipeMap[model.category]);

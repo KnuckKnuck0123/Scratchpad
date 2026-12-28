@@ -37,7 +37,8 @@ function buildStageObjForNode(nodeEl) {
   const fromRecipe = project.canvas?.recipes?.find((r) => r.id === key);
   const fromDef = fromRecipe && recipeDefinitions.find((d) => d.id === fromRecipe.type);
   const isTextSource = fromDef?.operation === "llm_partner" || fromDef?.operation === "prompt_node";
-  const resolved = resolveWireOutputRef({ fromKey: key, fromRecipe, isTextSource });
+  const isVideoSource = fromDef?.media_type === "video";
+  const resolved = resolveWireOutputRef({ fromKey: key, fromRecipe, isTextSource, isVideoSource });
   if (resolved.error) return { error: resolved.error };
   if (isTextSource) {
     return { stageObj: { id: "recipe:" + key, recipe_id: key, media_type: "text", width: project.width, height: project.height } };
@@ -49,7 +50,7 @@ function buildStageObjForNode(nodeEl) {
     return { stageObj: project.stages.find((s) => s.id === project.active_base) || { id: "source", width: project.width, height: project.height } };
   }
   if (resolved.stage) return { stageObj: resolved.stage };
-  return { stageObj: { id: resolved.ref, recipe_id: key, width: project.width, height: project.height } };
+  return { stageObj: { id: resolved.ref, recipe_id: key, width: project.width, height: project.height, ...(isVideoSource ? { media_type: "video" } : {}) } };
 }
 
 window.openCardContextMenu = function openCardContextMenu(nodeEl, clientX, clientY) {
@@ -85,6 +86,25 @@ window.openCardContextMenu = function openCardContextMenu(nodeEl, clientX, clien
       },
     });
     items.push({ label: "Duplicate card", icon: "copy", run: guarded(() => duplicateRecipe(recipe)) });
+    if (stage?.file && stage.media_type === "video") {
+      const lastFrameDef = recipeDefinitions.find((d) => d.id === "last-frame" || d.operation === "local_last_frame");
+      if (lastFrameDef) {
+        items.push({
+          label: "Extract Last Frame (Free)",
+          icon: "crop",
+          run: guarded(async () => {
+            const dropPos = { x: nodeEl.offsetLeft + nodeEl.offsetWidth + 72, y: nodeEl.offsetTop };
+            const created = await addRecipe(lastFrameDef, stage, dropPos);
+            if (created) {
+              created.frame_position = "last";
+              render();
+              await saveCanvas();
+              await submitRun(buildRecipeRequest(created, lastFrameDef));
+            }
+          }),
+        });
+      }
+    }
     if (stage?.file && (stage.media_type || "image") === "image" && !def.text_only && typeof window.copyImageToClipboard === "function") {
       items.push({ label: "Copy image to clipboard", icon: "clipboard", run: guarded(() => window.copyImageToClipboard(media(stage.file))) });
     }
@@ -150,13 +170,16 @@ window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, 
     return;
   }
   const isTextLink = stageObj?.media_type === "text";
+  const isVideoLink = stageObj?.media_type === "video";
   const sourceLabel = isTextLink
     ? "Prompt"
-    : !stageObj
-      ? ""
-      : stageObj.id === "source"
-        ? "Source"
-        : (typeof stageLabel === "function" ? stageLabel(stageObj) : "Output");
+    : isVideoLink
+      ? "Video"
+      : !stageObj
+        ? ""
+        : stageObj.id === "source"
+          ? "Source"
+          : (typeof stageLabel === "function" ? stageLabel(stageObj) : "Output");
 
   const specs = isTextLink
     ? [
@@ -165,7 +188,15 @@ window.openQuickSpawnMenu = function openQuickSpawnMenu(stageObj, dropBoardPos, 
         { label: "Image Edit", id: "image-edit", op: "render", dot: "dot-edit" },
         { label: "Muse Video 2 (Audio)", op: "video", endpoint: "meta/muse-video-2/image-to-video", dot: "dot-media" },
       ]
-    : [
+    : isVideoLink
+      ? [
+          { label: "Extend / Edit Video", id: "video-edit", op: "video_edit", dot: "dot-media" },
+          { label: "Extract Last Frame (Free)", id: "last-frame", op: "local_last_frame", dot: "dot-free" },
+          { label: "Join Video Clips (Free)", id: "video-join", op: "local_video_join", dot: "dot-free" },
+          { label: "FLUX Video Upscale", id: "video-edit", op: "video_edit", endpoint: "blackforestlabs/flux-video-upscale", dot: "dot-media" },
+          { label: "Kling O3 Edit Video", id: "video-edit", op: "video_edit", endpoint: "fal-ai/kling-video/o3/pro/video-to-video/edit", dot: "dot-media" },
+        ]
+      : [
         { label: "Image", id: "image-node", op: "image_node", dot: "dot-media-node" },
         { label: "Shared Prompt", id: "prompt-node", op: "prompt_node", dot: "dot-think" },
         { label: "Sketch to Render", op: "sketch_render", dot: "dot-visualize" },
@@ -376,6 +407,7 @@ function startWireDrag(event, portOut) {
   const fromRecipe = project.canvas.recipes?.find(r => r.id === fromKey);
   const fromDef = fromRecipe && recipeDefinitions.find(d => d.id === fromRecipe.type);
   const isTextSource = fromDef?.operation === "llm_partner" || fromDef?.operation === "prompt_node";
+  const isVideoSource = fromDef?.media_type === "video";
 
   const x1 = fromNode.offsetLeft + fromNode.offsetWidth;
   const y1 = fromNode.offsetTop + 18;
@@ -399,8 +431,13 @@ function startWireDrag(event, portOut) {
           portIn.classList.add("wire-target");
           validTargets.add(node);
         }
+      } else if (isVideoSource) {
+        if (portIn && def.video_input) {
+          portIn.classList.add("wire-target");
+          validTargets.add(node);
+        }
       } else {
-        if (portIn && !def.text_only && def.operation !== "image_node") {
+        if (portIn && !def.text_only && !def.video_input && def.operation !== "image_node") {
           portIn.classList.add("wire-target");
           validTargets.add(node);
         }
@@ -420,6 +457,7 @@ function startWireDrag(event, portOut) {
     fromKey,
     fromRecipe,
     isTextSource,
+    isVideoSource,
     x1,
     y1,
     startClientX: event.clientX,
@@ -450,7 +488,7 @@ function updateWireDrag(event) {
 }
 
 function resolveWireOutputRef(drag) {
-  const { fromKey, fromRecipe, isTextSource } = drag;
+  const { fromKey, fromRecipe, isTextSource, isVideoSource } = drag;
   if (fromKey === "source") return { ref: "source" };
   if (fromKey === "selected") return { ref: "selected" };
   if (fromKey === "a") {
@@ -472,6 +510,11 @@ function resolveWireOutputRef(drag) {
     if (isTextSource) {
       const llmStage = project.stages.filter(s => s.recipe_id === fromRecipe.id && s.media_type === "text").at(-1);
       return { ref: "recipe:" + fromRecipe.id, stage: llmStage, isText: true };
+    }
+    if (isVideoSource) {
+      const vidStage = project.stages.filter(s => s.recipe_id === fromRecipe.id && s.media_type === "video").at(-1);
+      if (vidStage) return { ref: vidStage.id, stage: vidStage, isVideo: true };
+      return { ref: "recipe:" + fromRecipe.id, isVideo: true };
     }
     const imgStage = project.stages
       .filter(s => s.recipe_id === fromRecipe.id && (s.media_type || "image") === "image" && s.operation !== "segment")
@@ -511,7 +554,9 @@ function finishWireDrag(event) {
     if (!drag.validTargets.has(hitNode)) {
       fail(new Error(drag.isTextSource
         ? "Thinking Partner text can only wire into cards with a prompt."
-        : "Image outputs wire into recipe cards with an image input."));
+        : drag.isVideoSource
+          ? "Video outputs wire into Video Extend, Extract Last Frame, or Join Video Clips."
+          : "Image outputs wire into recipe cards with an image input."));
       return true;
     }
     const resolved = resolveWireOutputRef(drag);
@@ -534,6 +579,17 @@ function finishWireDrag(event) {
           });
           if (typeof text === "string") targetRecipe.prompt = text;
         }
+      } else if (drag.isVideoSource) {
+        if (targetDef?.operation === "local_video_join") {
+          const list = Array.isArray(targetRecipe.inputs) ? [...targetRecipe.inputs] : ["", ""];
+          const emptyIdx = list.findIndex((v) => !v);
+          if (emptyIdx >= 0) list[emptyIdx] = resolved.ref;
+          else if (list.length < 6) list.push(resolved.ref);
+          else list[list.length - 1] = resolved.ref;
+          targetRecipe.inputs = list.slice(0, 6);
+        } else {
+          targetRecipe.input = resolved.ref;
+        }
       } else {
         const refPort = hitNode.querySelector(".port.in.port-ref");
         const directRefHit = !!hit?.closest?.(".port.in.port-ref");
@@ -544,7 +600,9 @@ function finishWireDrag(event) {
         }
         if ((directRefHit || nearRefPort) && targetDef?.reference) {
           targetRecipe.reference_source = resolved.ref;
-          if (typeof showStatus === "function") showStatus("Wired as Style Reference.");
+          if (typeof showStatus === "function") {
+            showStatus(targetDef.reference_label === "END" ? "Wired as End Frame." : "Wired as Style Reference.");
+          }
         } else if (targetDef?.operation === "compare") {
           const list = Array.isArray(targetRecipe.inputs) ? [...targetRecipe.inputs] : ["source", "source"];
           const emptyIdx = list.findIndex(v => !v);
@@ -602,7 +660,7 @@ function finishWireDrag(event) {
     } else if (resolved.stage) {
       stageObj = resolved.stage;
     } else {
-      stageObj = { id: resolved.ref, recipe_id: drag.fromKey, width: project.width, height: project.height };
+      stageObj = { id: resolved.ref, recipe_id: drag.fromKey, width: project.width, height: project.height, ...(drag.isVideoSource ? { media_type: "video" } : {}) };
     }
     if (typeof window.openQuickSpawnMenu === "function") {
       window.openQuickSpawnMenu(stageObj, dropPos, event.clientX, event.clientY);
@@ -784,6 +842,20 @@ function collectCommandItems(query) {
           const created = await addRecipe(videoDef);
           if (created) {
             created.endpoint = "meta/muse-video-2/image-to-video";
+            renderRecipeCards();
+            await saveCanvas();
+          }
+        }),
+      });
+      list.push({
+        group: "Add Node",
+        label: "First→Last Frame Morph (FLUX 3)",
+        meta: "Motion / 3D",
+        dot: "dot-media",
+        run: guarded(async () => {
+          const created = await addRecipe(videoDef);
+          if (created) {
+            created.endpoint = "blackforestlabs/flux-3/first-last-frame-to-video";
             renderRecipeCards();
             await saveCanvas();
           }

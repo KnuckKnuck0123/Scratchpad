@@ -69,7 +69,7 @@ def recipe_data(item):
                            "prompt": text, "prompt_source": text, "endpoint": text, "reference_file": text,
                            "reference_source": text, "title": lambda v: text(v, 200),
                            "hero": lambda v: bool(v), "note_color": lambda v: text(v, 40),
-                           "frame_color": lambda v: text(v, 40), "wipe_pos": number,
+                           "frame_color": lambda v: text(v, 40), "wipe_pos": number, "frame_position": text,
                            "crop_rect": lambda v: {k: number(v[k]) for k in ("x", "y", "w", "h")},
                            "frame_size": lambda v: {"w": number(v["w"]), "h": number(v["h"])},
                            "provider": text, "model": text, "system_role": text, "aspect_ratio": text})}

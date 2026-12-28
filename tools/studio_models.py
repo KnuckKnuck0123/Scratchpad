@@ -9,6 +9,9 @@ NANO_BANANA_3 = "google/nano-banana-3"
 SEEDANCE_FLASH = "bytedance/seedance-2.5/flash/image-to-video"
 SEEDANCE_GLOBAL = "bytedance/seedance-2.5/image-to-video"
 MUSE_VIDEO_2 = "meta/muse-video-2/image-to-video"
+FLUX_3_FIRST_LAST = "blackforestlabs/flux-3/first-last-frame-to-video"
+VEO_31_FIRST_LAST = "fal-ai/veo3.1/first-last-frame-to-video"
+VEO_31_FAST_FIRST_LAST = "fal-ai/veo3.1/fast/first-last-frame-to-video"
 MESHY = "meshy/v7.1/image-to-3d"
 MESHY_75 = "meshy/v7.5/image-to-3d"
 TOPAZ_CREATIVE = "topaz/upscale/image/creative"
@@ -91,6 +94,17 @@ PBR_EXTRACT_MODELS = {
     "fal-ai/patina/material/extract": "PATINA PBR Extract",
     "fal-ai/image-apps-v2/texture-transform": "Texture Transform",
 }
+VIDEO_EDIT = {
+    "blackforestlabs/flux-3/extend-video": "FLUX 3 Extend Video",
+    "blackforestlabs/flux-3/edit-video": "FLUX 3 Fast Edit Video",
+    "alibaba/happy-wan/extend-video": "HappyWan Extend Video",
+    "alibaba/happy-wan/edit-video": "HappyWan Edit Video",
+    "fal-ai/kling-video/o3/pro/video-to-video/edit": "Kling O3 Edit Video",
+    "fal-ai/kling-video/o3/pro/video-to-video/reference": "Kling O3 Ref Video",
+    "blackforestlabs/flux-video-upscale": "FLUX Video Upscale",
+    "clarityai/crystal-video-upscaler": "Crystal Video Upscaler",
+}
+
 LLM_MODELS = {
     "gemini-2.5-flash": "Gemini 2.5 Flash (Fast)",
     "gemini-2.5-pro": "Gemini 2.5 Pro",
@@ -117,6 +131,7 @@ OPERATION_CATEGORY = {
     "pbr_text": "text-to-image",
     "pbr_extract": "image-to-image",
     "video": "image-to-video",
+    "video_edit": "video-to-video",
     "mesh": "image-to-3d",
 }
 
@@ -144,7 +159,11 @@ MODELS = {
         "alibaba/wan-3.0-prime/image-to-video": "Wan 3.0 Prime",
         "blackforestlabs/flux-3-max/image-to-video": "FLUX 3 Max Video",
         "blackforestlabs/flux-3.1/fast/image-to-video": "FLUX 3.1 Fast Video",
+        FLUX_3_FIRST_LAST: "FLUX 3 First→Last Frame",
+        VEO_31_FIRST_LAST: "Veo 3.1 First→Last",
+        VEO_31_FAST_FIRST_LAST: "Veo 3.1 Fast First→Last",
     },
+    "video_edit": VIDEO_EDIT,
     "mesh": {
         "fal-ai/trellis-2": "Trellis 2",
         MESHY_75: "Meshy 7.5",

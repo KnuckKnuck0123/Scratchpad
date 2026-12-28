@@ -18,6 +18,8 @@ MEDIA_RECIPES = {
               "extension": ".mp4", "media_type": "video",
               "arguments": {"duration": "4", "resolution": "480p", "generate_audio": False,
                             "output_format": "mp4", "codec": "H264", "aspect_ratio": "auto"}},
+    "video_edit": {"endpoint": "blackforestlabs/flux-3/extend-video", "node": "ScratchpadFalRender",
+                   "extension": ".mp4", "media_type": "video", "arguments": {}},
     "mesh": {"endpoint": "fal-ai/trellis-2", "node": "ScratchpadFalRender", "extension": ".glb", "media_type": "mesh",
              "arguments": {"resolution": 512, "texture_size": 1024, "decimation_target": 50000}},
 }
@@ -31,6 +33,11 @@ def media_contract(data, catalog=None):
         contract = {**contract, "endpoint": endpoint}
     elif operation == "video" and endpoint == MUSE_VIDEO_2:
         contract = {**contract, "endpoint": endpoint, "arguments": {"duration": 5, "aspect_ratio": "16:9"}}
+    elif operation == "video_edit":
+        allowed_v2v = (catalog or {}).get("categories", {}).get("video-to-video", ())
+        if endpoint not in MODELS.get("video_edit", {}) and endpoint not in allowed_v2v:
+            raise ValueError("Use this recipe's curated endpoint.")
+        contract = {**contract, "endpoint": endpoint, "arguments": {}}
     elif operation == "mesh" and endpoint == contract["endpoint"]:
         pass
     elif operation == "mesh" and endpoint in (MESHY, MESHY_75):
@@ -152,3 +159,147 @@ def delivered_asset(path, contract):
         digest = hashlib.file_digest(file, "sha256").hexdigest()
     return {"media_type": contract["media_type"], "mime_type": "video/mp4" if path.suffix == ".mp4" else "model/gltf-binary",
             "bytes": path.stat().st_size, "sha256": digest, "observed": inspect(path, path.suffix)}
+
+
+def extract_video_frame(video_path, target_png, position="last"):
+    """Extract the first or final frame from a local MP4 using PyAV cleanly."""
+    import av
+
+    pos = "first" if position == "first" else "last"
+    chosen = None
+    with av.open(str(video_path)) as container:
+        if not container.streams.video:
+            raise ValueError("The MP4 contains no video stream.")
+        stream = container.streams.video[0]
+        if pos == "last" and stream.duration and stream.time_base:
+            try:
+                seek_target = max(0, int(stream.duration * 0.9))
+                container.seek(seek_target, stream=stream, backward=True, any_frame=False)
+            except Exception:
+                pass
+        for frame in container.decode(video=0):
+            chosen = frame
+            if pos == "first":
+                break
+        if chosen is None and pos == "last":
+            container.seek(0, stream=stream, backward=True, any_frame=True)
+            for frame in container.decode(video=0):
+                chosen = frame
+    if chosen is None:
+        raise ValueError("The MP4 contains no decodable video frames.")
+    img = chosen.to_image().convert("RGB")
+    img.save(target_png, format="PNG")
+    return img.size
+
+
+def join_videos(video_paths, target_mp4, poster_png=None):
+    """Concatenate 2..6 local MP4 clips sequentially using PyAV with uniform resolution and optional audio."""
+    from fractions import Fraction
+    import av
+    import numpy as np
+    from PIL import Image
+
+    if not 2 <= len(video_paths) <= 6:
+        raise ValueError("Choose between 2 and 6 video clips to join.")
+
+    target_w = None
+    target_h = None
+    fps_val = 24
+    any_audio = False
+    for vp in video_paths:
+        with av.open(str(vp)) as container:
+            if not container.streams.video:
+                raise ValueError("Every input clip must contain a video stream.")
+            vs = container.streams.video[0]
+            if target_w is None:
+                raw_w = vs.codec_context.width or 1024
+                raw_h = vs.codec_context.height or 576
+                target_w = max(2, raw_w - (raw_w % 2))
+                target_h = max(2, raw_h - (raw_h % 2))
+                if vs.average_rate:
+                    try:
+                        fps_val = max(12, min(60, round(float(vs.average_rate))))
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        fps_val = 24
+            if container.streams.audio:
+                any_audio = True
+
+    target_mp4 = Path(target_mp4)
+    temporary = target_mp4.with_suffix(".part.mp4")
+    poster_saved = False
+    sample_rate = 48000
+    try:
+        with av.open(str(temporary), mode="w", format="mp4") as out:
+            v_stream = out.add_stream("libx264", rate=fps_val)
+            v_stream.width = target_w
+            v_stream.height = target_h
+            v_stream.pix_fmt = "yuv420p"
+
+            a_stream = None
+            resampler = None
+            if any_audio:
+                a_stream = out.add_stream("aac", rate=sample_rate)
+                a_stream.layout = "stereo"
+                resampler = av.AudioResampler(format="fltp", layout="stereo", rate=sample_rate)
+
+            v_pts = 0
+            a_pts = 0
+            samples_per_frame = max(1, round(sample_rate / fps_val))
+
+            for vp in video_paths:
+                clip_frames = 0
+                clip_audio_samples = 0
+                with av.open(str(vp)) as src:
+                    for frame in src.decode(video=0):
+                        img = frame.to_image().convert("RGB")
+                        if img.size != (target_w, target_h):
+                            img = img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+                        if poster_png and not poster_saved:
+                            img.save(poster_png, format="PNG")
+                            poster_saved = True
+                        vf = av.VideoFrame.from_image(img)
+                        vf.pts = v_pts
+                        vf.time_base = Fraction(1, fps_val)
+                        for pkt in v_stream.encode(vf):
+                            out.mux(pkt)
+                        v_pts += 1
+                        clip_frames += 1
+
+                    if a_stream is not None:
+                        if src.streams.audio:
+                            src.seek(0)
+                            for aframe in src.decode(audio=0):
+                                for rframe in resampler.resample(aframe):
+                                    rframe.pts = a_pts
+                                    rframe.time_base = Fraction(1, sample_rate)
+                                    a_pts += rframe.samples
+                                    clip_audio_samples += rframe.samples
+                                    for pkt in a_stream.encode(rframe):
+                                        out.mux(pkt)
+                        expected_samples = clip_frames * samples_per_frame
+                        if clip_audio_samples < expected_samples:
+                            remaining = expected_samples - clip_audio_samples
+                            while remaining > 0:
+                                chunk = min(1024, remaining)
+                                silence = av.AudioFrame.from_ndarray(
+                                    np.zeros((2, chunk), dtype=np.float32),
+                                    format="fltp",
+                                    layout="stereo",
+                                )
+                                silence.sample_rate = sample_rate
+                                silence.pts = a_pts
+                                silence.time_base = Fraction(1, sample_rate)
+                                a_pts += chunk
+                                remaining -= chunk
+                                for pkt in a_stream.encode(silence):
+                                    out.mux(pkt)
+
+            for pkt in v_stream.encode():
+                out.mux(pkt)
+            if a_stream is not None:
+                for pkt in a_stream.encode():
+                    out.mux(pkt)
+        temporary.replace(target_mp4)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return delivered_asset(target_mp4, {"media_type": "video"})

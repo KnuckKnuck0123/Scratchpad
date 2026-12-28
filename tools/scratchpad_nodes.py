@@ -33,7 +33,7 @@ IMAGE_OPERATIONS = (
     "pbr_text",
     "pbr_extract",
 )
-INFERENCE_OPERATIONS = (*IMAGE_OPERATIONS, "video", "mesh")
+INFERENCE_OPERATIONS = (*IMAGE_OPERATIONS, "video", "video_edit", "mesh")
 MULTI_IMAGE = {
     "fal-ai/flux-2-pro/edit",
     "google/nano-banana-3/edit",
@@ -58,6 +58,16 @@ def map_uploaded_images(endpoint, uploaded_urls):
         return {"image_urls": uploaded_urls}
     if endpoint.endswith("/reference-to-video"):
         return {"image_urls": uploaded_urls}
+    if "first-last-frame-to-video" in endpoint:
+        if "veo" in endpoint:
+            mapped = {"first_frame_url": uploaded_urls[0]}
+            if len(uploaded_urls) > 1:
+                mapped["last_frame_url"] = uploaded_urls[1]
+            return mapped
+        mapped = {"start_image_url": uploaded_urls[0]}
+        if len(uploaded_urls) > 1:
+            mapped["end_image_url"] = uploaded_urls[1]
+        return mapped
     if endpoint.startswith(("blackforestlabs/flux-3/first-last-frame-to-video", "fal-ai/kling-video/v3/")):
         mapped = {"start_image_url": uploaded_urls[0]}
         if len(uploaded_urls) > 1:
@@ -86,7 +96,7 @@ def _all_catalog_endpoints():
     if CATALOG_PATH.is_file():
         try:
             catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-            for cat in ("text-to-image", "image-to-image", "image-to-video", "image-to-3d"):
+            for cat in ("text-to-image", "image-to-image", "image-to-video", "video-to-video", "image-to-3d"):
                 endpoints.update(catalog.get("categories", {}).get(cat, ()))
         except (OSError, ValueError):
             pass
@@ -242,13 +252,14 @@ def node_classes(credentials, providers=None):
                                  "extra_arguments": ("STRING", {"default": "{}"})},
                     "optional": {"image_1": ("IMAGE",), "image_2": ("IMAGE",),
                                  "seed": ("INT", {"default": -1, "min": -1, "max": 2147483647}),
-                                 "aspect_ratio": ("STRING", {"default": "auto"})}}
+                                 "aspect_ratio": ("STRING", {"default": "auto"}),
+                                 "video_file": ("STRING", {"default": ""})}}
 
         @classmethod
         def IS_CHANGED(cls, **inputs):
             return float("nan")
 
-        def render(self, endpoint, prompt, extra_arguments, image_1=None, image_2=None, seed=-1, aspect_ratio="auto"):
+        def render(self, endpoint, prompt, extra_arguments, image_1=None, image_2=None, seed=-1, aspect_ratio="auto", video_file=""):
             client = bound_client()
             arguments = json.loads(extra_arguments)
             if prompt.strip():
@@ -257,6 +268,22 @@ def node_classes(credentials, providers=None):
                 arguments["seed"] = seed
             if aspect_ratio and aspect_ratio != "auto":
                 arguments.setdefault("aspect_ratio", aspect_ratio)
+            if video_file and str(video_file).strip():
+                try:
+                    import folder_paths
+                    input_root = Path(folder_paths.get_input_directory()).resolve()
+                    vpath = (input_root / video_file).resolve()
+                    vpath.relative_to(input_root)
+                except ImportError:
+                    vpath = Path(video_file).resolve()
+                if not vpath.is_file() or vpath.suffix.lower() != ".mp4":
+                    raise ValueError("Input video clip could not be found.")
+                if vpath.stat().st_size > 256 * 1024 * 1024:
+                    raise ValueError("Input video exceeds the 256 MB upload limit.")
+                try:
+                    arguments["video_url"] = client.upload(vpath.read_bytes(), "video/mp4", file_name="scratchpad-input.mp4")
+                except Exception:
+                    raise RuntimeError("Scratchpad could not upload the input video to Fal.") from None
             if image_1 is not None:
                 try:
                     uploaded_urls = [upload(client, image_1)]
@@ -273,7 +300,7 @@ def node_classes(credentials, providers=None):
                 arguments.pop("prompt", None)
             result = provider_result(client, endpoint, arguments)
             asset = result.get("video") or result.get("model_glb") or (result.get("model_urls") or {}).get("glb")
-            if asset or endpoint in MODELS["video"] or endpoint in MODELS["mesh"]:
+            if asset or endpoint in MODELS["video"] or endpoint in MODELS["video_edit"] or endpoint in MODELS["mesh"]:
                 url = result_url({"text": [(asset or {}).get("url")]})
                 return torch.zeros((1, 1, 1, 3)), url
             results_obj = result.get("results")

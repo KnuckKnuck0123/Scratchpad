@@ -603,9 +603,12 @@ class Workspace:
 
     def run_context(self, project, data):
         context = copy.deepcopy(project)
-        if "input_stage" not in data or data["operation"] in (*TEXT_IMAGE_COUNTS, "pbr_text"):
+        op = data["operation"]
+        if op == "local_video_join":
             return context
-        if data.get("input_stage") in ("none", None, "") and data["operation"] in studio_models.DIRECT_OPERATIONS:
+        if "input_stage" not in data or op in (*TEXT_IMAGE_COUNTS, "pbr_text"):
+            return context
+        if data.get("input_stage") in ("none", None, "") and op in studio_models.DIRECT_OPERATIONS:
             return context
         selected = data["input_stage"]
         if selected == "selected":
@@ -613,13 +616,26 @@ class Workspace:
         if isinstance(selected, str) and selected.startswith("recipe:"):
             raise ValueError("Run the connected upstream card first before running this card.")
         stage = next((s for s in project["stages"] if s["id"] == selected), None)
+        if op in ("video_edit", "local_last_frame"):
+            if not stage or stage.get("media_type") != "video":
+                raise ValueError("Choose a completed video clip for this node.")
+            context["active_video"] = stage["id"]
+            return context
         if selected != "source" and (not stage or stage["operation"] == "segment" or stage.get("media_type", "image") != "image"):
             raise ValueError("Choose a completed image for this recipe.")
-        if stage and (stage["width"], stage["height"]) != (project["width"], project["height"]) and data["operation"] in ("edit", "remove", "cutout"):
+        if stage and (stage["width"], stage["height"]) != (project["width"], project["height"]) and op in ("edit", "remove", "cutout"):
             raise ValueError("Use an original-size image before editing or selecting. Upscale after editing.")
         context["active_base"] = None if selected == "source" else selected
         context["mask"] = project.get("base_masks", {}).get(context["active_base"] or "source", "mask.png")
         return context
+
+    def _resolve_video_stage(self, project, stage_id):
+        if isinstance(stage_id, str) and stage_id.startswith("recipe:"):
+            raise ValueError("Run the connected upstream video card first.")
+        stage = next((s for s in project.get("stages", []) if s["id"] == stage_id and s.get("media_type") == "video"), None)
+        if not stage:
+            raise ValueError("Choose a completed video clip for this node.")
+        return stage
 
     def prepare(self, project, data):
         """Build and inspect a curated request without uploads or submission."""
@@ -637,6 +653,16 @@ class Workspace:
         choices = info.get(node_name, {}).get("input", {}).get("required", {}).get("endpoint", [[]])[0]
         if endpoint not in choices:
             raise ValueError("The curated media node/endpoint is unavailable. Update the installed adapters and catalog.")
+        if operation == "video_edit":
+            v_stage = self._resolve_video_stage(context, context.get("active_video") or data.get("input_stage"))
+            vpath = self.path(project["id"]) / v_stage["file"]
+            if not vpath.is_file():
+                raise ValueError("Input video clip could not be found.")
+            return {"operation": operation, "endpoint": endpoint, "input_stage": v_stage["id"],
+                    "input_file": v_stage["file"], "settings": json.loads(provider["inputs"]["extra_arguments"]), "graph": graph,
+                    "planned_provider_jobs": 1, "planned_image_uploads": 1 + int("image_1" in provider["inputs"]),
+                    "submitted": False, "estimated_cost_usd": None,
+                    "cost_status": "Not quoted; provider charges apply when Generate is pressed."}
         files = [self.base_file(context)]
         if operation == "sketch_render" and "image_2" in provider["inputs"]:
             ref_file = data.get("reference_file")
@@ -841,6 +867,34 @@ class Workspace:
             node(9, "SaveImage", images=["4", 0], filename_prefix=prefix)
             node(10, "PreviewAny", source=["4", 1])
             return nodes
+        if operation == "video_edit":
+            v_stage = self._resolve_video_stage(project, project.get("active_video") or data.get("input_stage"))
+            video_rel = (directory / v_stage["file"]).relative_to(self.input).as_posix()
+            contract = studio_media.media_contract(data, self._catalog())
+            render_inputs = dict(
+                endpoint=contract["endpoint"],
+                prompt=data.get("prompt", "").strip(),
+                seed=-1,
+                aspect_ratio="auto",
+                video_file=video_rel,
+                extra_arguments=json.dumps(contract["arguments"]),
+            )
+            ref_name = None
+            ref_file = data.get("reference_file")
+            if ref_file and ref_file in {r["file"] for r in project.get("references", [])}:
+                ref_name = ref_file
+            elif data.get("reference_stage"):
+                ref_name = self._resolve_reference_stage_file(project, data["reference_stage"])
+            if ref_name:
+                node(6, "LoadImage", image=(directory / ref_name).relative_to(self.input).as_posix())
+                render_inputs["image_1"] = ["6", 0]
+            node(4, contract["node"], **render_inputs)
+            node(9, "PreviewAny", source=["4", 1])
+            return nodes
+        if operation in ("local_last_frame", "local_video_join"):
+            node(1, "EmptyImage", width=project["width"], height=project["height"], batch_size=1, color=1118481)
+            node(9, "SaveImage", images=["1", 0], filename_prefix=prefix)
+            return nodes
         node(1, "LoadImage", image=source)
         node(2, "LoadImage", image=mask)
         node(3, "ImageToMask", image=["2", 0], channel="red")
@@ -898,10 +952,25 @@ class Workspace:
                         node(7, "ImageCompositeMasked", destination=["6", 0], source=["1", 0],
                              mask=["5", 0], x=0, y=0, resize_source=False)
                         image_input = ["7", 0]
-            node(4, contract["node"], endpoint=contract["endpoint"], image_1=image_input,
-                 prompt=data.get("prompt", "").strip() if operation == "video" else "",
-                 seed=421 if contract["endpoint"] == "fal-ai/trellis-2" else -1, aspect_ratio="auto",
-                 extra_arguments=json.dumps(contract["arguments"]))
+            render_inputs = dict(
+                endpoint=contract["endpoint"],
+                image_1=image_input,
+                prompt=data.get("prompt", "").strip() if operation == "video" else "",
+                seed=421 if contract["endpoint"] == "fal-ai/trellis-2" else -1,
+                aspect_ratio="auto",
+                extra_arguments=json.dumps(contract["arguments"]),
+            )
+            if operation == "video":
+                ref_name = None
+                ref_file = data.get("reference_file")
+                if ref_file and ref_file in {r["file"] for r in project.get("references", [])}:
+                    ref_name = ref_file
+                elif data.get("reference_stage"):
+                    ref_name = self._resolve_reference_stage_file(project, data["reference_stage"])
+                if ref_name:
+                    node(6, "LoadImage", image=(directory / ref_name).relative_to(self.input).as_posix())
+                    render_inputs["image_2"] = ["6", 0]
+            node(4, contract["node"], **render_inputs)
             node(9, "PreviewAny", source=["4", 1])
         elif operation == "segment":
             node(4, "ScratchpadFalSegment", endpoint=data["endpoint"], image=["1", 0],
@@ -1037,7 +1106,7 @@ class Workspace:
 
     def run_reviewed(self, project, data):
         fields = ("operation", "endpoint", "prompt", "prompt_source", "seed", "stage", "stages", "input_stage",
-                  "reference_file", "reference_stage", "crop_rect", "recipe_id", "provider", "model", "system_role", "aspect_ratio",
+                  "reference_file", "reference_stage", "crop_rect", "frame_position", "recipe_id", "provider", "model", "system_role", "aspect_ratio",
                   "low_threshold", "high_threshold", "upscale_model", "scale", "upscale_method", "width", "height")
         request = {field: data[field] for field in fields if field in data}
         token = data.get("quote_token")
@@ -1109,9 +1178,84 @@ class Workspace:
             project["updated_at"] = _now_iso()
             self.save(project)
             return project
+        if operation == "local_last_frame":
+            run_id = str(uuid.uuid4())
+            context = self.run_context(project, data)
+            v_stage = self._resolve_video_stage(project, context.get("active_video") or data.get("input_stage"))
+            directory = self.path(project["id"])
+            target = directory / (run_id + ".png")
+            position = "first" if data.get("frame_position") == "first" else "last"
+            w, h = studio_media.extract_video_frame(directory / v_stage["file"], target, position=position)
+            graph = self.graph(context, data, run_id)
+            snapshot = {
+                "id": run_id,
+                "operation": operation,
+                "request": data,
+                "base_file": None,
+                "base_stage": v_stage["id"],
+                "recipe_id": data.get("recipe_id"),
+                "mask": None,
+                "graph": graph,
+                "created": _now_iso(),
+            }
+            write_json(directory / (run_id + ".json"), snapshot)
+            stage = {
+                "id": run_id,
+                "operation": "local_last_frame",
+                "media_type": "image",
+                "file": target.name,
+                "base_stage": v_stage["id"],
+                "recipe_id": data.get("recipe_id"),
+                "width": w,
+                "height": h,
+            }
+            project.setdefault("stages", []).append(stage)
+            project.pop("error", None)
+            project["updated_at"] = _now_iso()
+            self.save(project)
+            return project
+        if operation == "local_video_join":
+            run_id = str(uuid.uuid4())
+            choices = [c for c in (data.get("stages") or []) if c and c != "none"]
+            if not 2 <= len(choices) <= 6:
+                raise ValueError("Wire 2 to 6 completed video clips to join.")
+            directory = self.path(project["id"])
+            clip_stages = [self._resolve_video_stage(project, sid) for sid in choices]
+            clip_paths = [directory / st["file"] for st in clip_stages]
+            target = directory / (run_id + ".mp4")
+            poster = directory / (run_id + "_poster.png")
+            facts = studio_media.join_videos(clip_paths, target, poster_png=poster)
+            context = self.run_context(project, data)
+            graph = self.graph(context, data, run_id)
+            snapshot = {
+                "id": run_id,
+                "operation": operation,
+                "request": data,
+                "base_file": None,
+                "base_stage": clip_stages[0]["id"],
+                "recipe_id": data.get("recipe_id"),
+                "mask": None,
+                "graph": graph,
+                "created": _now_iso(),
+            }
+            write_json(directory / (run_id + ".json"), snapshot)
+            stage = {
+                "id": run_id,
+                "operation": "local_video_join",
+                "file": target.name,
+                "base_stage": clip_stages[0]["id"],
+                "recipe_id": data.get("recipe_id"),
+                "preview_file": poster.name if poster.is_file() else clip_stages[0].get("preview_file"),
+                **facts,
+            }
+            project.setdefault("stages", []).append(stage)
+            project.pop("error", None)
+            project["updated_at"] = _now_iso()
+            self.save(project)
+            return project
         if operation not in studio_cost.LOCAL_OPERATIONS and operation not in studio_models.DIRECT_OPERATIONS:
             role = "image-segmentation" if operation == "segment" else "image-upscale" if operation == "upscale" else None
-            category = {"video": "image-to-video", "mesh": "image-to-3d", "pbr_text": "text-to-image",
+            category = {"video": "image-to-video", "video_edit": "video-to-video", "mesh": "image-to-3d", "pbr_text": "text-to-image",
                         **dict.fromkeys(TEXT_IMAGE_COUNTS, "text-to-image")}.get(operation, "image-to-image")
             allowed = catalog["roles"][role] if role else catalog["categories"][category]
             if endpoint not in allowed and endpoint not in studio_models.MODELS.get(operation, {}):
@@ -1120,9 +1264,16 @@ class Workspace:
         context = self.run_context(project, data)
         graph = self.graph(context, data, run_id)
         has_image_input = bool(data.get("input_stage") and data.get("input_stage") != "none")
+        if operation == "video_edit":
+            v_stage = self._resolve_video_stage(project, context.get("active_video") or data.get("input_stage"))
+            snapshot_base_file = v_stage.get("preview_file") or "source.png"
+            snapshot_base_stage = v_stage["id"]
+        else:
+            snapshot_base_file = "source.png" if operation in ("render_a", "render_b") else self.base_file(context)
+            snapshot_base_stage = None if operation in ("render_a", "render_b") else context.get("active_base")
         snapshot = {"id": run_id, "operation": operation, "request": data,
-                    "base_file": "source.png" if operation in ("render_a", "render_b") else self.base_file(context),
-                    "base_stage": None if operation in ("render_a", "render_b") else context.get("active_base"),
+                    "base_file": snapshot_base_file,
+                    "base_stage": snapshot_base_stage,
                     "recipe_id": data.get("recipe_id"),
                     "mask": context["mask"], "graph": graph, "created": datetime.now(timezone.utc).isoformat()}
         if operation in (*TEXT_IMAGE_COUNTS, "pbr_text") or (operation in studio_models.DIRECT_OPERATIONS and not has_image_input):
@@ -1462,9 +1613,17 @@ class Workspace:
             if not target.exists():
                 studio_media.download(job["asset_url"], target)
             facts = studio_media.delivered_asset(target, contract)
+            preview_name = snapshot.get("base_file")
+            if job["operation"] == "video_edit" or not preview_name or not (directory / preview_name).is_file():
+                poster_name = job["id"] + "_poster.png"
+                try:
+                    studio_media.extract_video_frame(target, directory / poster_name, position="first")
+                    preview_name = poster_name
+                except Exception:
+                    pass
             stage = {"id": job["id"], "operation": job["operation"], "file": target.name,
                      "prompt_id": job["prompt_id"], "base_stage": snapshot.get("base_stage"),
-                     "recipe_id": snapshot.get("recipe_id"), "preview_file": snapshot["base_file"],
+                     "recipe_id": snapshot.get("recipe_id"), "preview_file": preview_name,
                      "endpoint": contract["endpoint"], "requested": contract["arguments"], **facts}
             if not any(old["id"] == stage["id"] for old in project["stages"]):
                 project["stages"].append(stage)

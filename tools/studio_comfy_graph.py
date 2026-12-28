@@ -98,6 +98,13 @@ NODE_SPECS = {
         "defaults": {},
         "size": [260, 100],
     },
+    "ImageCrop": {
+        "inputs": [("image", "IMAGE")],
+        "outputs": [("IMAGE", "IMAGE")],
+        "widgets": ["width", "height", "x", "y"],
+        "defaults": {"width": 512, "height": 512, "x": 0, "y": 0},
+        "size": [240, 126],
+    },
     "ScratchpadFalRender": {
         "inputs": [("image_1", "IMAGE"), ("image_2", "IMAGE")],
         "outputs": [("IMAGE", "IMAGE"), ("STRING", "STRING")],

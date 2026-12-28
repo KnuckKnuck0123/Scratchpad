@@ -265,12 +265,14 @@ function recipeTitleForId(recipeId) {
   return def?.title || item?.type || "Card";
 }
 
-function resolveInputStageRef(ref) {
+function resolveInputStageRef(ref, opts = {}) {
+  const { allowVideo = false } = opts;
   if (!ref || ref === "none") return "";
   if (ref === "selected") return project?.active_base || "source";
   if (ref.startsWith("recipe:")) {
     const rid = ref.slice(7);
-    const stage = project?.stages?.filter(s => s.recipe_id === rid && (s.media_type || "image") === "image" && s.operation !== "segment").at(-1);
+    const wantedMedia = allowVideo ? "video" : "image";
+    const stage = project?.stages?.filter(s => s.recipe_id === rid && (s.media_type || "image") === wantedMedia && s.operation !== "segment").at(-1);
     return stage ? stage.id : ref;
   }
   return ref;
@@ -315,6 +317,23 @@ function imageChoices(select, value, optional = false, includeLarge = false, fol
   select.value = [...select.options].some(o => o.value === normalized) ? normalized : (optional || normalized === "") ? "" : "source";
 }
 
+function videoChoices(select, value, optional = false, emptyLabel = "None") {
+  select.replaceChildren();
+  const rawNormalized = value === "none" ? "" : value;
+  const normalized = rawNormalized.startsWith("recipe:")
+    ? resolveInputStageRef(rawNormalized, { allowVideo: true })
+    : rawNormalized;
+  if (optional || normalized === "") select.add(new Option(emptyLabel, ""));
+  for (const stage of project.stages || []) {
+    if (stage.media_type !== "video") continue;
+    select.add(new Option(stageLabel(stage) + " · " + stage.id.slice(0, 6), stage.id));
+  }
+  if (normalized && normalized.startsWith("recipe:")) {
+    select.add(new Option("Wired: " + recipeTitleForId(normalized.slice(7)), normalized));
+  }
+  select.value = [...select.options].some(o => o.value === normalized) ? normalized : "";
+}
+
 function recipeInputs(item, definition) {
   if (Array.isArray(item.inputs)) return item.inputs;
   if (item.input !== undefined) return (item.input === "" || item.input === "none") ? [] : [item.input];
@@ -324,8 +343,9 @@ function recipeInputs(item, definition) {
 }
 
 function buildRecipeRequest(item, definition) {
+  const allowVideo = !!definition.video_input;
   const rawSelected = definition.text_only ? [] : recipeInputs(item, definition).filter(Boolean);
-  const selected = rawSelected.map(resolveInputStageRef);
+  const selected = rawSelected.map((ref) => resolveInputStageRef(ref, { allowVideo }));
   const req = {
     id: project.id,
     operation: definition.operation,
@@ -346,6 +366,9 @@ function buildRecipeRequest(item, definition) {
   }
   if (definition.operation === "local_crop" && item.crop_rect) {
     req.crop_rect = item.crop_rect;
+  }
+  if (definition.operation === "local_last_frame") {
+    req.frame_position = item.frame_position || "last";
   }
   if (["text_image", "text_image_four", "sketch_render", "render", "edit", "remove"].includes(definition.operation)) {
     if (item.aspect_ratio && item.aspect_ratio !== "auto") {
@@ -377,7 +400,7 @@ async function addRecipe(definition, inputStage = null, customPosition = null) {
     : { x: 400 + (index % 3) * 340, y: 48 + Math.floor(index / 3) * 380 };
   const isTextInput = inputStage?.media_type === "text";
   const hasVisibleSource = !$("source-card")?.hidden;
-  const defaultInput = (definition.optional_input || definition.image_optional || definition.text_only || definition.utility_node)
+  const defaultInput = (definition.optional_input || definition.image_optional || definition.text_only || definition.utility_node || definition.video_input)
     ? ""
     : (definition.media_type ? "selected" : (hasVisibleSource ? (project.active_base || "source") : ""));
   const item = {
@@ -390,6 +413,12 @@ async function addRecipe(definition, inputStage = null, customPosition = null) {
   };
   if (definition.operation === "local_crop") {
     item.crop_rect = { x: 0.15, y: 0.15, w: 0.7, h: 0.7 };
+  }
+  if (definition.operation === "local_last_frame") {
+    item.frame_position = "last";
+  }
+  if (definition.operation === "local_video_join") {
+    item.inputs = inputStage && !isTextInput ? [inputStage.id, ""] : ["", ""];
   }
   if (definition.operation === "wipe_compare") {
     item.inputs = inputStage && !isTextInput ? [inputStage.id, ""] : ["", ""];
@@ -446,6 +475,8 @@ function openRecipeLibrary(stage = null, dropPos = null) {
   pendingDropPosition = dropPos || null;
   if (stage?.media_type === "text") {
     $("recipe-link").textContent = "Connect text output as the prompt for the new node.";
+  } else if (stage?.media_type === "video") {
+    $("recipe-link").textContent = "Connect " + stageLabel(stage) + " as the input video.";
   } else {
     $("recipe-link").textContent = stage ? "Connect " + (stage.id === "source" ? "Original source" : stageLabel(stage)) + " as the input." : "";
   }
@@ -533,21 +564,40 @@ function renderInspector() {
 
   // Input link controls
   const inputSection = element("div", undefined, "inspector-section");
-  const count = definition.text_only ? 0 : definition.operation === "compare" ? 4 : 1;
+  const isVideoInput = !!definition.video_input;
+  const isVideoJoin = definition.operation === "local_video_join";
   const selected = recipeInputs(item, definition);
+  const joinSlotCount = isVideoJoin
+    ? Math.max(2, Math.min(6, selected.every(Boolean) && selected.length < 6 ? selected.length + 1 : selected.length))
+    : 1;
+  const count = definition.text_only ? 0 : definition.operation === "compare" ? 4 : isVideoJoin ? joinSlotCount : 1;
   const emptyLabel = definition.operation === "llm_partner"
     ? "None (text only)"
-    : isOptional ? "None (text to image)" : "None (disconnected)";
+    : isVideoInput
+      ? "None (wire or pick video clip)"
+      : isOptional ? "None (text to image)" : "None (disconnected)";
   if (count > 0) {
     const fields = [];
     for (let index = 0; index < count; index++) {
-      const lbl = element("label", count > 1 ? "Input image " + (index + 1) : (isOptional ? "Input image (optional)" : "Input image"));
+      const lblText = isVideoJoin
+        ? "Video clip " + (index + 1) + (index < 2 ? "" : " (optional)")
+        : isVideoInput
+          ? "Input video"
+          : count > 1
+            ? "Input image " + (index + 1)
+            : (isOptional ? "Input image (optional)" : "Input image");
+      const lbl = element("label", lblText);
       const sel = element("select");
-      imageChoices(sel, selected[index] || "", index >= 2 || isOptional, allowsLarge(definition), !!definition.media_type && !isTextMedia, emptyLabel);
+      if (isVideoInput) {
+        videoChoices(sel, selected[index] || "", index >= 2 || isOptional || isVideoJoin, emptyLabel);
+      } else {
+        imageChoices(sel, selected[index] || "", index >= 2 || isOptional, allowsLarge(definition), !!definition.media_type && !isTextMedia, emptyLabel);
+      }
       sel.onchange = () => {
         if (count > 1) item.inputs = fields.map(f => f.value);
         else item.input = sel.value;
         renderRecipeCards();
+        if (isVideoJoin) renderInspector();
         saveSoon();
         arrange();
       };
@@ -557,11 +607,13 @@ function renderInspector() {
     }
   }
 
-  // Style reference controls
+  // Style reference or End Frame controls
   if (definition.reference) {
-    const refLabel = element("label", definition.reference === "optional" ? "Style reference (optional)" : "Style reference");
+    const isEndFrame = definition.reference_label === "END";
+    const refTitle = isEndFrame ? "End frame" : "Style reference";
+    const refLabel = element("label", definition.reference === "optional" ? refTitle + " (optional)" : refTitle);
     const refSelect = element("select");
-    refSelect.add(new Option(definition.reference === "optional" ? "No style reference" : "Choose a reference", ""));
+    refSelect.add(new Option(definition.reference === "optional" ? (isEndFrame ? "No end frame" : "No style reference") : "Choose a reference", ""));
     for (const ref of project.references || []) refSelect.add(new Option(ref.name, ref.file));
     refSelect.value = item.reference_file || "";
     const refPreview = element("img", undefined, "style-reference-preview");
@@ -573,7 +625,7 @@ function renderInspector() {
       if (refSelect.value) refPreview.src = media(refSelect.value);
       saveSoon();
     };
-    const uploadLabel = element("label", "Upload style reference", "button");
+    const uploadLabel = element("label", "Upload " + refTitle.toLowerCase(), "button");
     const upload = element("input");
     upload.type = "file"; upload.accept = "image/*"; upload.hidden = true;
     upload.onchange = guarded(async () => {
@@ -771,7 +823,7 @@ function renderInspector() {
     dl.download = "";
     actionSection.append(dl);
   }
-  if (definition.media_type && !isTextMedia || definition.setup_check) {
+  if ((definition.media_type && !isTextMedia && !["local_last_frame", "local_video_join"].includes(definition.operation)) || definition.setup_check) {
     const setupStatus = element("p");
     const checkBtn = element("button", "Check setup (local)");
     checkBtn.onclick = guarded(async () => {
@@ -903,8 +955,12 @@ function makeRecipeCard(item, definition) {
   }
   if (definition.reference) {
     const refPort = element("span", undefined, "port in port-ref");
+    const refPortLabel = definition.reference_label || "REF";
     refPort.dataset.port = "ref";
-    refPort.title = "Style Reference input — wire any Image card here";
+    refPort.dataset.portLabel = refPortLabel;
+    refPort.title = refPortLabel === "END"
+      ? "End Frame input — wire an Image card here for First→Last Frame morph"
+      : "Style Reference input — wire any Image card here";
     card.append(refPort);
   }
   const dot = element("span", undefined, "node-dot " + recipeDotClass(definition));
@@ -1195,6 +1251,10 @@ function makeRecipeCard(item, definition) {
       text = ((item.provider || "gemini") === "llm" && isLocalLlmConfigured()) ? "Run Local" : "Run";
     } else if (definition.generate_label && op === "local_crop") {
       text = definition.generate_label;
+    } else if (op === "local_last_frame") {
+      text = "Extract Free";
+    } else if (op === "local_video_join") {
+      text = "Join Clips Free";
     } else if (["cutout", "compare", "local_canny", "local_upscale"].includes(definition.operation)) {
       text = definition.operation === "compare" ? "Build Board" : "Run Free";
     }
@@ -1305,6 +1365,32 @@ function makeRecipeCard(item, definition) {
   }
 
   const variants = element("div", undefined, "variations");
+  let framePosBtns = null;
+  if (op === "local_last_frame") {
+    const framePosRow = element("div", undefined, "frame-pos-row");
+    framePosBtns = {};
+    for (const [posVal, posLabel] of [["last", "Last Frame"], ["first", "First Frame"]]) {
+      const chip = element("button", posLabel, "preset-chip");
+      chip.type = "button";
+      chip.classList.toggle("active", (item.frame_position || "last") === posVal);
+      chip.onclick = (e) => {
+        e.stopPropagation();
+        item.frame_position = posVal;
+        for (const [k, btn] of Object.entries(framePosBtns)) {
+          btn.classList.toggle("active", k === posVal);
+        }
+        saveSoon();
+      };
+      framePosBtns[posVal] = chip;
+      framePosRow.append(chip);
+    }
+    body.insertBefore(framePosRow, actions);
+  }
+  let videoJoinPill = null;
+  if (op === "local_video_join") {
+    videoJoinPill = element("div", "Wire 2–6 video clips · 0 connected", "video-join-pill");
+    body.insertBefore(videoJoinPill, actions);
+  }
   const status = element("p", undefined, "card-status-line");
   body.insertBefore(variants, actions);
   body.append(status);
@@ -1520,6 +1606,7 @@ function makeRecipeCard(item, definition) {
     cropStage, cropImg, cropBox, wipeStage, wipeBeforeImg, wipeAfterImg, wipeDivider,
     inlineMeshStage, inlineMeshBtn, titleSpan,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
+    framePosBtns, videoJoinPill,
     sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
     inspectMesh, inspectBtn, duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
   });
@@ -1596,6 +1683,16 @@ function renderRecipeCards() {
     parts.costBadge.textContent = recipeCostBadge(item, definition);
     parts.updateRunButtonLabel();
     const selected = recipeInputs(item, definition);
+    if (parts.framePosBtns) {
+      const activePos = item.frame_position || "last";
+      for (const [k, btn] of Object.entries(parts.framePosBtns)) {
+        btn.classList.toggle("active", k === activePos);
+      }
+    }
+    if (parts.videoJoinPill) {
+      const connectedCount = selected.filter((v) => v && v !== "none").length;
+      parts.videoJoinPill.textContent = "Wire 2–6 video clips · " + connectedCount + " connected";
+    }
     if (parts.providerSelect) parts.providerSelect.value = item.provider || "gemini";
     if (parts.roleSelect && item.system_role) parts.roleSelect.value = item.system_role;
     if (parts.prompt && document.activeElement !== parts.prompt) parts.prompt.value = item.prompt || "";
@@ -1703,7 +1800,7 @@ function renderRecipeCards() {
     parts.activeStage = stage && (stage.media_type || "image") === "image" ? stage : null;
     parts.beforeStage = beforeStage;
 
-    const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && (!!stage || !!definition.media_type) && stage?.media_type !== "video";
+    const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && (!!stage || (!!definition.media_type && !definition.video_input)) && stage?.media_type !== "video";
     parts.image.hidden = !showImage || (op === "mesh" && inlineMeshViewers.has(item.id));
     if (parts.dropZone) parts.dropZone.hidden = !!(op === "image_node" && stage);
     if (parts.inlineMeshBtn) parts.inlineMeshBtn.hidden = !(op === "mesh" && stage?.media_type === "mesh" && !inlineMeshViewers.has(item.id));
@@ -1812,7 +1909,7 @@ function renderRecipeCards() {
       }
     }
 
-    parts.send.hidden = isTextMedia || definition.text_only || !stage || (stage.media_type || "image") !== "image" || stage.operation === "segment";
+    parts.send.hidden = isTextMedia || definition.text_only || !stage || !["image", "video"].includes(stage.media_type || "image") || stage.operation === "segment";
     parts.status.textContent = stage
       ? isTextMedia
         ? "TEXT · " + (stage.provider || item.provider || "LLM").toUpperCase()
@@ -1968,6 +2065,7 @@ function appendRecipeWire(from, to, meta) {
   path.classList.add("active", "recipe-wire");
   if (meta.linkKind === "prompt_source") path.classList.add("prompt-wire");
   if (meta.linkKind === "reference_source") path.classList.add("ref-wire");
+  if (meta.isVideoWire) path.classList.add("video-wire");
   path.dataset.fromNode = from.dataset.node || from.id || "";
   path.dataset.toNode = to.dataset.node || to.id || "";
   path.dataset.toRecipe = meta.toRecipe;
@@ -1987,10 +2085,15 @@ function recipeConnections() {
       inputs.forEach((chosen, index) => {
         if (!chosen || chosen === "none") return;
         const from = resolveSourceCardElement(chosen);
+        const fromKey = from?.dataset?.node || from?.id || "";
+        const fromRecipe = project.canvas?.recipes?.find(r => r.id === fromKey);
+        const fromDef = fromRecipe && recipeDefinitions.find(d => d.id === fromRecipe.type);
+        const isVideoWire = !!(fromDef?.media_type === "video" && definition?.video_input);
         appendRecipeWire(from, to, {
           toRecipe: item.id,
           linkKind: Array.isArray(item.inputs) ? "inputs" : "input",
           inputIndex: index,
+          isVideoWire,
         });
       });
     }
@@ -2010,11 +2113,14 @@ function renderRecipeLibrary() {
   const showAdvanced = !!$("recipes-show-advanced")?.checked;
   $("recipe-library").replaceChildren();
   const isTextLink = linkedStage?.media_type === "text";
+  const isVideoLink = linkedStage?.media_type === "video";
   for (const definition of recipeDefinitions) {
     if (definition.advanced && !showAdvanced) continue;
     if (isTextLink) {
       if (definition.operation === "llm_partner" || (definition.prompt === undefined && !definition.text_only)) continue;
-    } else if (linkedStage && (definition.text_only || (!allowsLarge(definition) &&
+    } else if (isVideoLink) {
+      if (!definition.video_input) continue;
+    } else if (linkedStage && (definition.text_only || definition.video_input || (!allowsLarge(definition) &&
       (linkedStage.width !== project.width || linkedStage.height !== project.height)))) {
       continue;
     }

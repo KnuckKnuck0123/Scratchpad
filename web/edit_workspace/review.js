@@ -2,7 +2,7 @@
 let confirmingRun = false;
 window.activeJobMeta = null;
 window.batchQueueState = null;
-const ZERO_COST_OPERATIONS = new Set(["cutout", "export", "compare", "local_upscale", "local_canny", "local_crop"]);
+const ZERO_COST_OPERATIONS = new Set(["cutout", "export", "compare", "local_upscale", "local_canny", "local_crop", "local_last_frame", "local_video_join"]);
 window.activeJobMetaByRecipe = new Map();
 const submittingCards = new Set();
 const SESSION_SPEND_STORAGE_KEY = "scratchpad_session_spend_usd";
@@ -105,6 +105,10 @@ async function submitRun(request) {
       if (project.error) fail(project.error);
       else if (request.operation === "local_crop" && typeof showStatus === "function") {
         showStatus("Cropped detail locally (free).");
+      } else if (request.operation === "local_last_frame" && typeof showStatus === "function") {
+        showStatus("Extracted frame locally (free).");
+      } else if (request.operation === "local_video_join" && typeof showStatus === "function") {
+        showStatus("Joined video clips locally (free).");
       }
       render();
     }

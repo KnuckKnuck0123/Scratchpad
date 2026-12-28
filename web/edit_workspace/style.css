@@ -3720,7 +3720,7 @@ body.studio-mode .node.has-media:not(.selected):not(:focus-within):not(.is-runni
 }
 
 .node .port.in.port-ref::after {
-  content: "REF";
+  content: attr(data-port-label);
   position: absolute;
   left: 17px;
   top: 50%;
@@ -4201,4 +4201,45 @@ body.studio-mode .node.has-media:not(.selected):not(:focus-within):not(.is-runni
 
 .node-dot.dot-organize {
   background: #fbbf24;
+}
+
+/* Video-to-Video emerald wire & frame/join pills */
+#connections path.video-wire {
+  stroke: #10b981;
+  stroke-width: 2.25;
+  opacity: 0.9;
+}
+
+#connections path.video-wire.wire-connected {
+  stroke: #34d399;
+  stroke-width: 2.75;
+  filter: drop-shadow(0 0 5px rgba(16, 185, 129, 0.5));
+}
+
+:root[data-theme="light"] #connections path.video-wire {
+  stroke: #059669;
+}
+
+.frame-pos-row,
+.video-join-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.video-join-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+:root[data-theme="light"] .video-join-pill {
+  color: #065f46;
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(5, 150, 105, 0.35);
 }
