@@ -180,6 +180,28 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def validate_fal_proxy_url(url):
+    if not isinstance(url, str) or not url.strip() or len(url) > 2048:
+        raise ValueError("Invalid Fal proxy target URL.")
+    cleaned = url.strip()
+    parsed = urlparse(cleaned)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or not host
+        or not (
+            host == "fal.ai"
+            or host.endswith(".fal.ai")
+            or host == "fal.run"
+            or host.endswith(".fal.run")
+        )
+    ):
+        raise ValueError("Invalid Fal proxy target URL.")
+    return cleaned
+
+
 def verify_key(key):
     if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_.:+/=-]{16,512}", key):
         raise ValueError("Paste a Fal API key created with the API preset.")
@@ -219,6 +241,19 @@ class FalCredentials:
     def status(self):
         _, source = self._configured_key()
         return {"source": source, "supported": self.store.supported}
+
+    def auth_header(self):
+        key, _ = self._configured_key()
+        if not key:
+            raise ValueError("Connect your Fal API key in Scratchpad Settings first.")
+        return f"Key {key}"
+
+    def upload_image_bytes(self, raw_bytes, file_name="world-start.png"):
+        key, _ = self._configured_key()
+        if not key:
+            raise ValueError("Connect your Fal API key in Scratchpad Settings first.")
+        from fal_client.client import SyncClient
+        return SyncClient(key=key).upload(raw_bytes, "image/png", file_name=file_name)
 
     def bind(self, prompt_id):
         key, _ = self._configured_key()

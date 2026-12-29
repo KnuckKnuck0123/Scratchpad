@@ -10,6 +10,22 @@ const textStageCache = new Map();
 const textStageFetching = new Set();
 const inlineMeshViewers = new Map();
 const MAX_INLINE_3D = 3;
+const activeWorldSessions = new Map();
+
+function stopWorldSession(recipeId) {
+  const ctrl = activeWorldSessions.get(recipeId);
+  if (!ctrl) return Promise.resolve();
+  activeWorldSessions.delete(recipeId);
+  return Promise.resolve().then(() => ctrl.stop?.()).catch(() => {});
+}
+
+window.stopAllWorldSessions = () => {
+  for (const [id, ctrl] of [...activeWorldSessions.entries()]) {
+    activeWorldSessions.delete(id);
+    try { ctrl?.stop?.(); } catch {}
+  }
+  if (typeof renderRecipeCards === "function") renderRecipeCards();
+};
 
 const INLINE_COST_HINTS = {
   "fal-ai/flux/schnell": "~$0.01",
@@ -94,14 +110,17 @@ function disposeInlineMesh(recipeId) {
   inlineMeshViewers.delete(recipeId);
 }
 
-window.spawnSnapshotImageCard = async function spawnSnapshotImageCard(dataUrl, sourceStage, nearCardEl = null) {
+window.spawnSnapshotImageCard = async function spawnSnapshotImageCard(dataUrl, sourceStage, nearCardEl = null, options = {}) {
   if (!project || typeof dataUrl !== "string" || !dataUrl.includes(",")) return null;
   const imageDef = (typeof recipeDefinitions !== "undefined")
     ? recipeDefinitions.find((r) => r.id === "image-node" || r.operation === "image_node")
     : null;
   if (!imageDef) return null;
+  const fileName = options.fileName || "splat-view.png";
+  const cardTitle = options.title || "Splat View";
+  const statusMsg = options.statusMsg || "Captured 3D Splat view as Image card.";
   const b64 = dataUrl.split(",", 2)[1];
-  const saved = await api("add-image", { id: project.id, image: b64, name: "splat-view.png" });
+  const saved = await api("add-image", { id: project.id, image: b64, name: fileName });
   project = saved.project;
   const addedStage = saved.stage;
   let customPos = null;
@@ -113,12 +132,12 @@ window.spawnSnapshotImageCard = async function spawnSnapshotImageCard(dataUrl, s
   }
   const created = await addRecipe(imageDef, addedStage, customPos);
   if (created) {
-    created.title = "Splat View";
+    created.title = cardTitle;
     render();
     await saveCanvas();
     if (typeof selectCard === "function") selectCard(created.id);
   }
-  if (typeof showStatus === "function") showStatus("Captured 3D Splat view as Image card.");
+  if (typeof showStatus === "function") showStatus(statusMsg);
   return created;
 };
 
@@ -1095,6 +1114,7 @@ function makeRecipeCard(item, definition) {
   const isPromptNode = op === "prompt_node";
   const isCropNode = op === "local_crop";
   const isWipeNode = op === "wipe_compare";
+  const isWorld = op === "fal_world";
   const isSticky = op === "sticky_note";
   const isFrame = op === "section_frame";
   const card = element("section", undefined, "node recipe-node");
@@ -1154,7 +1174,7 @@ function makeRecipeCard(item, definition) {
     const stage = window.selectedStageForRecipe(item.id);
     await openInComfy({ ...buildRecipeRequest(item, definition), ...(stage ? { stage_id: stage.id } : {}) });
   }));
-  quickComfyBtn.hidden = isSticky || isFrame || isImageNode || isPromptNode || isWipeNode;
+  quickComfyBtn.hidden = isSticky || isFrame || isImageNode || isPromptNode || isWipeNode || isWorld;
   const quickCopyBtn = makeQuickBtn("clipboard", "Copy", "Copy image to clipboard", guarded(async () => {
     const stage = window.selectedStageForRecipe(item.id);
     if (!stage?.file || typeof window.copyImageToClipboard !== "function") return;
@@ -1558,11 +1578,14 @@ function makeRecipeCard(item, definition) {
   }
 
   const actions = element("div", undefined, "card-actions");
+  let worldStage = null, worldVideo = null, worldTimerEl = null, worldDpadWrap = null, worldSteerRow = null, worldMuteBtn = null, worldRecBtn = null;
   const runButton = element("button", "", "primary-btn");
   function updateRunButtonLabel() {
     let text = "Generate";
     if (isLlm) {
       text = ((item.provider || "gemini") === "llm" && isLocalLlmConfigured()) ? "Run Local" : "Run";
+    } else if (isWorld) {
+      text = activeWorldSessions.has(item.id) ? "Stop World" : "Start World (Live)";
     } else if (definition.generate_label && op === "local_crop") {
       text = definition.generate_label;
     } else if (op === "local_last_frame") {
@@ -1589,6 +1612,85 @@ function makeRecipeCard(item, definition) {
   updateRunButtonLabel();
   runButton.hidden = isImageNode || isWipeNode;
   runButton.onclick = guarded(async () => {
+    if (isWorld) {
+      $("error").hidden = true;
+      if (activeWorldSessions.has(item.id)) {
+        await stopWorldSession(item.id);
+        renderRecipeCards();
+        return;
+      }
+      const endpoint = item.endpoint || definition.endpoint || "robbyant/lingbot-world-2";
+      const modelLabel = typeof modelDisplayName === "function"
+        ? modelDisplayName(op, endpoint)
+        : endpoint;
+      const conf = await window.confirmWorldSession?.(endpoint, modelLabel);
+      if (!conf?.approved) return;
+      const worldMod = await import("./fal-world-client.js");
+      const profile = worldMod.worldProfileFor(endpoint);
+      let imageUrl = "";
+      if (profile.supportsImage) {
+        const rawRef = resolveInputStageRef(recipeInputs(item, definition)[0]);
+        if (rawRef && rawRef !== "none" && !rawRef.startsWith("recipe:")) {
+          const up = await api("world-upload", { id: project.id, stage: rawRef });
+          imageUrl = up.image_url || "";
+        }
+      }
+      if (worldDpadWrap) worldDpadWrap.hidden = profile.mode !== "walkable";
+      if (worldSteerRow) worldSteerRow.hidden = profile.mode !== "director";
+      if (worldMuteBtn) {
+        worldMuteBtn.hidden = !profile.receive.includes("audio");
+        worldMuteBtn.textContent = "Unmute";
+      }
+      if (worldVideo) worldVideo.muted = true;
+      if (worldRecBtn) {
+        worldRecBtn.classList.remove("is-rec");
+        worldRecBtn.textContent = "Rec";
+      }
+      if (worldTimerEl) worldTimerEl.textContent = "CONNECTING…";
+      const fmtClock = (sec) => {
+        const m = Math.floor(sec / 60);
+        const s = String(sec % 60).padStart(2, "0");
+        return m + ":" + s;
+      };
+      const maxSeconds = Number(conf.maxSeconds) || 120;
+      const session = worldMod.openWorldSession({
+        endpoint,
+        videoEl: worldVideo,
+        imageUrl,
+        prompt: item.prompt || "",
+        maxSeconds,
+        onState: (state) => {
+          if (!worldTimerEl) return;
+          if (state === "live") {
+            worldTimerEl.textContent = "LIVE · 0:00 / " + fmtClock(maxSeconds);
+            worldVideo?.focus?.();
+          } else if (state !== "closed" && state !== "failed") {
+            worldTimerEl.textContent = String(state).toUpperCase();
+          }
+        },
+        onTimer: (elapsed, cap) => {
+          if (worldTimerEl) {
+            worldTimerEl.textContent = "LIVE · " + fmtClock(elapsed) + " / " + fmtClock(cap);
+          }
+        },
+        onError: (err) => {
+          const msg = err?.message || "World connection failed.";
+          if (typeof showError === "function") showError(msg);
+        },
+        onEnded: (reason) => {
+          activeWorldSessions.delete(item.id);
+          if (worldRecBtn) {
+            worldRecBtn.classList.remove("is-rec");
+            worldRecBtn.textContent = "Rec";
+          }
+          if (reason && typeof showStatus === "function") showStatus(reason);
+          renderRecipeCards();
+        },
+      });
+      activeWorldSessions.set(item.id, session);
+      renderRecipeCards();
+      return;
+    }
     if (typeof window.jobForRecipe === "function" && window.jobForRecipe(item.id)) return;
     $("error").hidden = true;
     if (op === "local_collage") delete item._editCollageLayout;
@@ -2048,6 +2150,185 @@ function makeRecipeCard(item, definition) {
     nodeMedia.append(inlineMeshStage, inlineMeshBtn);
   }
 
+  if (isWorld) {
+    worldStage = element("div", undefined, "world-stage");
+    worldStage.hidden = true;
+    worldStage.onpointerdown = (e) => e.stopPropagation();
+
+    worldVideo = element("video", undefined, "world-video");
+    worldVideo.autoplay = true;
+    worldVideo.playsInline = true;
+    worldVideo.muted = true;
+    worldVideo.tabIndex = 0;
+    worldVideo.setAttribute("aria-label", definition.title + " live stream");
+
+    const WORLD_ACTIONS = ["forward", "back", "left", "right", "turn_left", "turn_right", "look_up", "look_down", "jump"];
+    const releaseAllWorldKeys = () => {
+      const sess = activeWorldSessions.get(item.id);
+      if (!sess) return;
+      for (const act of WORLD_ACTIONS) sess.setKey(act, false);
+      worldStage?.querySelectorAll?.(".world-dpad-btn.active").forEach((b) => b.classList.remove("active"));
+    };
+    let worldModCache = null;
+    import("./fal-world-client.js").then((mod) => { worldModCache = mod; }).catch(() => {});
+
+    worldVideo.addEventListener("keydown", (e) => {
+      const sess = activeWorldSessions.get(item.id);
+      if (!sess || sess.profile?.mode !== "walkable") return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      const action = worldModCache?.mapKeyToWorldAction?.(e.key);
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sess.setKey(action, true);
+    });
+    worldVideo.addEventListener("keyup", (e) => {
+      const sess = activeWorldSessions.get(item.id);
+      if (!sess || sess.profile?.mode !== "walkable") return;
+      const action = worldModCache?.mapKeyToWorldAction?.(e.key);
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sess.setKey(action, false);
+    });
+    worldVideo.addEventListener("blur", releaseAllWorldKeys);
+    worldVideo.onclick = () => worldVideo.focus();
+
+    const worldHudTop = element("div", undefined, "world-hud-top");
+    const worldLivePill = element("span", undefined, "world-live-pill");
+    const worldLiveDot = element("span", undefined, "world-live-dot");
+    worldTimerEl = element("span", "CONNECTING");
+    worldLivePill.append(worldLiveDot, worldTimerEl);
+
+    worldMuteBtn = element("button", "Unmute", "world-hud-btn");
+    worldMuteBtn.type = "button";
+    worldMuteBtn.onclick = (e) => {
+      e.stopPropagation();
+      worldVideo.muted = !worldVideo.muted;
+      worldMuteBtn.textContent = worldVideo.muted ? "Unmute" : "Mute";
+    };
+
+    const worldSnapBtn = element("button", "Snap → Card", "world-hud-btn");
+    worldSnapBtn.type = "button";
+    worldSnapBtn.onclick = guarded(async (e) => {
+      e.stopPropagation();
+      const sess = activeWorldSessions.get(item.id);
+      if (!sess) return;
+      const dataUrl = sess.snapshot();
+      await window.spawnSnapshotImageCard(dataUrl, null, card, {
+        fileName: "world-snap.png",
+        title: "World Snap",
+        statusMsg: "Captured World frame as Image card.",
+      });
+    });
+
+    worldRecBtn = element("button", "Rec", "world-hud-btn");
+    worldRecBtn.type = "button";
+    worldRecBtn.onclick = guarded(async (e) => {
+      e.stopPropagation();
+      const sess = activeWorldSessions.get(item.id);
+      if (!sess) return;
+      if (sess.isRecording()) {
+        const blob = await sess.stopRecording();
+        worldRecBtn.classList.remove("is-rec");
+        worldRecBtn.textContent = "Rec";
+        if (blob && blob.size > 0) {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "world-clip-" + Date.now() + ".webm";
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        }
+      } else {
+        sess.startRecording();
+        worldRecBtn.classList.add("is-rec");
+        worldRecBtn.textContent = "Stop Rec";
+      }
+    });
+
+    const worldStopBtn = element("button", "Stop", "world-hud-btn world-stop-btn");
+    worldStopBtn.type = "button";
+    worldStopBtn.onclick = guarded(async (e) => {
+      e.stopPropagation();
+      await stopWorldSession(item.id);
+      renderRecipeCards();
+    });
+
+    worldHudTop.append(worldLivePill, worldMuteBtn, worldSnapBtn, worldRecBtn, worldStopBtn);
+
+    const worldHudBottom = element("div", undefined, "world-hud-bottom");
+    worldDpadWrap = element("div");
+    worldDpadWrap.style.display = "flex";
+    worldDpadWrap.style.alignItems = "center";
+    worldDpadWrap.style.justifyContent = "space-between";
+    worldDpadWrap.style.width = "100%";
+    worldDpadWrap.style.gap = "8px";
+    const worldDpad = element("div", undefined, "world-dpad");
+    const padKeys = [
+      ["↖", "turn_left", "Turn left"],
+      ["W", "forward", "Move forward"],
+      ["↗", "turn_right", "Turn right"],
+      ["A", "left", "Strafe left"],
+      ["S", "back", "Move back"],
+      ["D", "right", "Strafe right"],
+    ];
+    for (const [label, action, title] of padKeys) {
+      const btn = element("button", label, "world-dpad-btn");
+      btn.type = "button";
+      btn.title = title;
+      const setPressed = (pressed, ev) => {
+        ev?.stopPropagation?.();
+        const sess = activeWorldSessions.get(item.id);
+        btn.classList.toggle("active", pressed);
+        if (sess) sess.setKey(action, pressed);
+      };
+      btn.onpointerdown = (ev) => setPressed(true, ev);
+      btn.onpointerup = (ev) => setPressed(false, ev);
+      btn.onpointercancel = (ev) => setPressed(false, ev);
+      btn.onpointerleave = (ev) => {
+        if (btn.classList.contains("active")) setPressed(false, ev);
+      };
+      worldDpad.append(btn);
+    }
+    const worldHintPill = element("span", "Click feed · WASD + Arrows", "world-hint-pill");
+    worldDpadWrap.append(worldDpad, worldHintPill);
+
+    worldSteerRow = element("div", undefined, "world-steer-row");
+    worldSteerRow.hidden = true;
+    const worldSteerInput = element("input", undefined, "world-steer-input");
+    worldSteerInput.type = "text";
+    worldSteerInput.placeholder = "Steer scene live…";
+    worldSteerInput.setAttribute("aria-label", "Steer live world prompt");
+    worldSteerInput.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const sess = activeWorldSessions.get(item.id);
+        if (sess && worldSteerInput.value.trim()) {
+          sess.steer(worldSteerInput.value.trim());
+        }
+      }
+    };
+    const worldSteerBtn = element("button", "Steer →", "world-hud-btn");
+    worldSteerBtn.type = "button";
+    worldSteerBtn.onclick = (e) => {
+      e.stopPropagation();
+      const sess = activeWorldSessions.get(item.id);
+      if (sess && worldSteerInput.value.trim()) {
+        sess.steer(worldSteerInput.value.trim());
+      }
+    };
+    worldSteerRow.append(worldSteerInput, worldSteerBtn);
+
+    worldHudBottom.append(worldDpadWrap, worldSteerRow);
+    worldStage.append(worldVideo, worldHudTop, worldHudBottom);
+    nodeMedia.append(worldStage);
+  }
+
   const markupCanvas = document.createElement("canvas");
   markupCanvas.className = "markup-canvas";
   markupCanvas.hidden = true;
@@ -2261,7 +2542,7 @@ function makeRecipeCard(item, definition) {
     syncVideoButtons, mediaCaptionBar, emptyBox, dropZone, fileInput,
     markupCanvas, markupToolbar, toggleMarkupMode, syncMarkupOverlayGeometry,
     cropStage, cropImg, cropBox, collageStage, collagePresetRow, collageBgBtns, collageEditBtn, wipeStage, wipeBeforeImg, wipeAfterImg, wipeDivider,
-    inlineMeshStage, inlineMeshBtn, titleSpan,
+    inlineMeshStage, inlineMeshBtn, worldStage, worldVideo, worldTimerEl, worldDpadWrap, worldSteerRow, worldMuteBtn, worldRecBtn, titleSpan,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
     framePosBtns, frameTimeChip, videoJoinPill, multiRefPill, anglePresetBtns, outpaintPresetBtns, relightPresetBtns,
     sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
@@ -2284,13 +2565,17 @@ function updateRecipeModel(parts) {
 
 function renderRecipeCards() {
   if ((project?.id || null) !== versionTrackerProjectId) {
+    for (const [id, ctrl] of [...activeWorldSessions.entries()]) {
+      activeWorldSessions.delete(id);
+      try { ctrl?.stop?.(); } catch {}
+    }
     cardStageSelection.clear();
     cardLastStageCount.clear();
     versionTrackerProjectId = project?.id || null;
   }
   const items = project?.canvas.recipes || [];
   const ids = new Set(items.map(item => item.id));
-  for (const [id, parts] of recipeNodes) if (!ids.has(id)) { parts.card.remove(); recipeNodes.delete(id); }
+  for (const [id, parts] of recipeNodes) if (!ids.has(id)) { stopWorldSession(id); parts.card.remove(); recipeNodes.delete(id); }
   for (const item of items) {
     const definition = recipeDefinitions.find(recipe => recipe.id === item.type);
     if (!definition) continue;
@@ -2493,8 +2778,11 @@ function renderRecipeCards() {
     parts.activeStage = stage && (stage.media_type || "image") === "image" ? stage : null;
     parts.beforeStage = beforeStage;
 
+    const isWorldLive = !!(op === "fal_world" && activeWorldSessions.has(item.id));
+    const hasWorldPosterRef = !!(op === "fal_world" && resolveInputStageRef(selected[0]));
+    if (parts.worldStage) parts.worldStage.hidden = !isWorldLive;
     const showCollageEditor = !!(op === "local_collage" && parts.collageStage && (!stage || item._editCollageLayout));
-    const showImage = !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && !showCollageEditor && (!!stage || (!!definition.media_type && !definition.video_input && !definition.text_only)) && stage?.media_type !== "video";
+    const showImage = !isWorldLive && !isTextMedia && (!definition.text_only || op === "image_node") && !hasVariations && !parts.sketch && !parts.wipeStage && !showCollageEditor && (!!stage || (!!definition.media_type && !definition.video_input && !definition.text_only && (op !== "fal_world" || hasWorldPosterRef))) && stage?.media_type !== "video";
     parts.image.hidden = !showImage || (["mesh", "gsplat"].includes(op) && inlineMeshViewers.has(item.id));
     if (parts.dropZone) parts.dropZone.hidden = !!(op === "image_node" && stage);
     if (parts.inlineMeshBtn) parts.inlineMeshBtn.hidden = !(["mesh", "gsplat"].includes(op) && ["mesh", "gsplat"].includes(stage?.media_type) && !inlineMeshViewers.has(item.id));
@@ -2642,7 +2930,7 @@ function renderRecipeCards() {
       if (!parts.video.paused) parts.video.pause();
     }
 
-    const hasMedia = !!(showImage && stage) || !parts.video.hidden || !!(parts.sketch && stage) || hasVariations;
+    const hasMedia = isWorldLive || (op === "fal_world" && showImage && hasWorldPosterRef) || !!(showImage && stage) || !parts.video.hidden || !!(parts.sketch && stage) || hasVariations;
     parts.card.classList.toggle("has-media", hasMedia);
     if (parts.mediaCaptionBar) {
       if (hasMedia && stage && !hasVariations) {
@@ -2668,7 +2956,7 @@ function renderRecipeCards() {
       }
     }
 
-    parts.emptyBox.hidden = !!parts.sketch || showImage || !parts.video.hidden || hasVariations || (isTextMedia && !!stage) || !!(parts.dropZone) || !!(parts.cropStage && !parts.cropStage.hidden) || !!(parts.collageStage && !parts.collageStage.hidden) || !!(parts.wipeStage && !parts.wipeStage.hidden);
+    parts.emptyBox.hidden = isWorldLive || !!parts.sketch || showImage || !parts.video.hidden || hasVariations || (isTextMedia && !!stage) || !!(parts.dropZone) || !!(parts.cropStage && !parts.cropStage.hidden) || !!(parts.collageStage && !parts.collageStage.hidden) || !!(parts.wipeStage && !parts.wipeStage.hidden);
 
     if (isTextMedia && parts.llmOutputBox) {
       if (stage) {
@@ -2685,7 +2973,9 @@ function renderRecipeCards() {
     }
 
     parts.send.hidden = isTextMedia || definition.text_only || !stage || !["image", "video"].includes(stage.media_type || "image") || stage.operation === "segment";
-    parts.status.textContent = stage
+    parts.status.textContent = isWorldLive
+      ? "LIVE · WEBRTC"
+      : stage
       ? isTextMedia
         ? (op === "describe_image" ? "CAPTION · VISION" : "TEXT · " + (stage.provider || item.provider || "LLM").toUpperCase())
         : ["video", "mesh", "gsplat"].includes(stage.media_type)
@@ -2721,7 +3011,7 @@ function getRunnableBatchEntries() {
   for (const item of recipes) {
     const def = recipeDefinitions.find((r) => r.id === item.type);
     if (!def) continue;
-    if (["compare", "cutout", "segment"].includes(def.operation)) continue;
+    if (["compare", "cutout", "segment", "fal_world"].includes(def.operation)) continue;
     if (def.reference === true && !item.reference_file) continue;
     if (!def.text_only) {
       const inputs = recipeInputs(item, def).filter(Boolean);
@@ -2811,7 +3101,13 @@ function recipeControls() {
     for (const control of [parts.runButton, parts.maskButton, parts.send, parts.model, parts.modelPill, parts.duplicateBtn, parts.quickSyncBtn, parts.removeBtn, parts.providerSelect, parts.roleSelect, ...(parts.variants?.querySelectorAll?.("button") || [])]) {
       if (control) control.disabled = cardBusy;
     }
-    if (parts.model && !selectedModelAvailable(parts.model) && parts.runButton) {
+    const worldBusy = activeWorldSessions.has(parts.item.id);
+    if (worldBusy) {
+      if (parts.model) parts.model.disabled = true;
+      if (parts.modelPill) parts.modelPill.disabled = true;
+      if (parts.runButton) parts.runButton.disabled = false;
+    }
+    if (parts.model && !selectedModelAvailable(parts.model) && parts.runButton && !worldBusy) {
       parts.runButton.disabled = true;
     }
   }

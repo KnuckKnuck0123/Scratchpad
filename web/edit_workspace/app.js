@@ -37,6 +37,7 @@ const DEFAULT_OPERATION_CATEGORIES = {
   video_audio: "video-to-audio",
   mesh: "image-to-3d",
   gsplat: "image-to-3d",
+  fal_world: "worlds",
   multi_ref: "image-to-image",
   outpaint: "image-to-image",
   camera_angle: "image-to-image",
@@ -2727,6 +2728,9 @@ document.querySelectorAll("[data-open-comfy]").forEach((button) => {
   });
 });
 window.addEventListener("beforeunload", (event) => {
+  if (typeof window.stopAllWorldSessions === "function") {
+    try { window.stopAllWorldSessions(); } catch {}
+  }
   if (dirty) { event.preventDefault(); event.returnValue = ""; }
 });
 (async () => {

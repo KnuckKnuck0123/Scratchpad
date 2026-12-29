@@ -19,6 +19,7 @@ STUDIO_FILES = (
     "web/comfy_extension/edit_studio.js", "web/edit_workspace/review.js", "web/edit_workspace/scratchpad.js",
     "web/edit_workspace/sharing.js", "web/edit_workspace/wiring.js", "web/edit_workspace/templates.js",
     "web/edit_workspace/mesh-viewer.bundle.js", "web/edit_workspace/splat-viewer.js", "web/edit_workspace/three.LICENSE",
+    "web/edit_workspace/fal-worlds.bundle.js", "web/edit_workspace/fal-world-client.js", "web/edit_workspace/fal-client.LICENSE",
 )
 
 

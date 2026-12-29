@@ -340,8 +340,54 @@ window.submitBatchRun = async function submitBatchRun(entries, options = {}) {
 };
 
 const PIPELINE_SKIP_OPS = new Set([
-  "image_node", "prompt_node", "sticky_note", "section_frame", "wipe_compare", "cutout", "segment",
+  "image_node", "prompt_node", "sticky_note", "section_frame", "wipe_compare", "cutout", "segment", "fal_world",
 ]);
+
+window.confirmWorldSession = async function confirmWorldSession(endpoint, modelLabel) {
+  let keyStatus = { source: "none" };
+  try {
+    const res = await fetch("/edit-workspace/settings/fal", { cache: "no-store" });
+    if (res.ok) keyStatus = await res.json();
+  } catch {}
+
+  const dialog = $("cost-dialog");
+  const submit = $("cost-run");
+  const costCheckEl = $("cost-check");
+  $("cost-title").textContent = "Start Live Fal World (WebRTC GPU)";
+  $("cost-model").textContent = modelLabel || endpoint || "Fal World";
+  $("cost-amount").textContent = "Live per-minute GPU session (BYOK)";
+  $("cost-basis").textContent = "Streams real-time interactive video over WebRTC using your Keychain Fal API key. Close or Stop anytime; auto-stop cap prevents runaway spend.";
+  $("cost-source").hidden = true;
+
+  const capWrap = document.createElement("div");
+  capWrap.style.display = "flex";
+  capWrap.style.alignItems = "center";
+  capWrap.style.gap = "8px";
+  capWrap.style.marginTop = "4px";
+  const capLabel = document.createElement("label");
+  capLabel.textContent = "Auto-stop safety cap: ";
+  const capSelect = document.createElement("select");
+  for (const [secs, txt] of [["60", "1 min"], ["120", "2 min (recommended)"], ["300", "5 min"]]) {
+    capSelect.add(new Option(txt, secs));
+  }
+  capSelect.value = "120";
+  capLabel.append(capSelect);
+  capWrap.append(capLabel);
+  costCheckEl.textContent = keyStatus.source === "none" ? "Connect a Fal API key in Settings first. " : "";
+  costCheckEl.append(capWrap);
+
+  submit.textContent = "Start Live World";
+  submit.disabled = keyStatus.source === "none";
+  dialog.returnValue = "";
+  const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  dialog.showModal();
+  await closed;
+  const maxSeconds = Number(capSelect.value) || 120;
+  costCheckEl.replaceChildren();
+  submit.textContent = "Generate";
+  if (dialog.returnValue !== "submit") return null;
+  return { approved: true, maxSeconds };
+};
 
 window.buildPipelineWaves = function buildPipelineWaves(targetRecipeId = null) {
   const recipes = project?.canvas?.recipes || [];

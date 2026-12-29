@@ -27,7 +27,8 @@ sys.path.insert(0, str(REPO / "tools"))
 from edit_workspace import Workspace, LOCK, WEB
 from studio_models import OPERATION_CATEGORY, available_models
 from studio_bundles import MAX_BUNDLE, export_bundle, export_pbr_pack, import_bundle
-from studio_credentials import FalCredentials, ProviderRegistry, verify_key
+from studio_credentials import FalCredentials, ProviderRegistry, validate_fal_proxy_url, verify_key
+from studio_media import download_context
 from scratchpad_nodes import node_classes
 
 WEB_DIRECTORY = str(REPO / "web/comfy_extension")
@@ -117,6 +118,8 @@ def dispatch(action, query, data=None):
                 return workspace.retry_media_save(project, job_id=data.get("job_id"))
             if action == "add-image":
                 return workspace.add_media_image(project, data)
+            if action == "world-upload":
+                return workspace.upload_world_stage(project, data.get("stage"))
             if action == "save-board":
                 return workspace.snapshot_board(project, data.get("name"))
             if action == "export-comfy-graph":
@@ -382,12 +385,62 @@ async def media(request):
         return web.json_response({"error": str(error)}, status=400)
 
 
+@routes.get("/edit-workspace/fal-proxy")
+@routes.post("/edit-workspace/fal-proxy")
+async def fal_worlds_proxy(request):
+    from aiohttp import ClientSession, ClientTimeout, TCPConnector
+    try:
+        require_local(request)
+    except ValueError as error:
+        return web.json_response({"error": str(error)}, status=403, headers={"Cache-Control": "no-store"})
+    if request.method not in ("GET", "POST", "PUT", "DELETE"):
+        return web.json_response({"error": "Method not allowed."}, status=405, headers={"Cache-Control": "no-store"})
+    raw_target = request.headers.get("x-fal-target-url") or request.headers.get("X-Fal-Target-Url")
+    if not raw_target:
+        return web.json_response({"error": "Missing x-fal-target-url header."}, status=400, headers={"Cache-Control": "no-store"})
+    try:
+        target_url = validate_fal_proxy_url(raw_target)
+    except ValueError as error:
+        return web.json_response({"error": str(error)}, status=412, headers={"Cache-Control": "no-store"})
+    try:
+        auth = await asyncio.to_thread(credentials.auth_header)
+    except ValueError as error:
+        return web.json_response({"error": str(error)}, status=401, headers={"Cache-Control": "no-store"})
+    forward_headers = {"Authorization": auth}
+    for key in ("Accept", "Content-Type"):
+        if key in request.headers:
+            forward_headers[key] = request.headers[key]
+    for k, v in request.headers.items():
+        lk = k.lower()
+        if lk.startswith("x-fal-") and lk != "x-fal-target-url":
+            forward_headers[k] = v
+    body = await request.read() if request.method in ("POST", "PUT") else None
+    connector = TCPConnector(ssl=download_context())
+    timeout = ClientTimeout(total=60)
+    try:
+        async with ClientSession(connector=connector, timeout=timeout) as session:
+            async with session.request(request.method, target_url, headers=forward_headers, data=body) as upstream:
+                resp_headers = {"Cache-Control": "no-store"}
+                if "Content-Type" in upstream.headers:
+                    resp_headers["Content-Type"] = upstream.headers["Content-Type"]
+                payload = await upstream.read()
+                return web.Response(status=upstream.status, body=payload, headers=resp_headers)
+    except Exception:
+        return web.json_response({"error": "Could not reach Fal real-time service."}, status=502, headers={"Cache-Control": "no-store"})
+
+
+for _extra_method in ("put", "delete"):
+    if hasattr(routes, _extra_method):
+        getattr(routes, _extra_method)("/edit-workspace/fal-proxy")(fal_worlds_proxy)
+
+
 @routes.get("/edit-workspace/{asset:.*}")
 async def asset(request):
     name = request.match_info["asset"] or "index.html"
     if name not in ("index.html", "icons.js", "app.js", "recipes.js", "style.css", "review.js",
                     "scratchpad.js", "sharing.js", "wiring.js", "templates.js",
-                    "mesh-viewer.bundle.js", "splat-viewer.js"):
+                    "mesh-viewer.bundle.js", "splat-viewer.js",
+                    "fal-worlds.bundle.js", "fal-world-client.js"):
         raise web.HTTPNotFound()
     return web.FileResponse(WEB / name, headers={"Cache-Control": "no-store"})
 

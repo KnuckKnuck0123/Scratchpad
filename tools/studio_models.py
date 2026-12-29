@@ -157,6 +157,12 @@ DESCRIBE_MODELS = {
     "fal-ai/florence-2-large/more-detailed-caption": "Florence-2 Detailed Caption",
     "fal-ai/moondream3-preview/caption": "Moondream 3 Caption",
 }
+WORLD_MODELS = {
+    "robbyant/lingbot-world-2": "Lingbot World 2 (Walkable)",
+    "alibaba/abot-world-0": "Abot World 0 (Walkable)",
+    "minimax/h3-max/director": "H3 Max Director (Prompt Live)",
+    "minimax/h3-max/reference-director": "H3 Max Ref Director (Live)",
+}
 
 LLM_MODELS = {
     "gemini-2.5-flash": "Gemini 2.5 Flash (Fast)",
@@ -195,6 +201,7 @@ OPERATION_CATEGORY = {
     "video_edit": "video-to-video",
     "mesh": "image-to-3d",
     "gsplat": "image-to-3d",
+    "fal_world": "worlds",
 }
 
 MODELS = {
@@ -236,6 +243,7 @@ MODELS = {
     },
     "video_edit": VIDEO_EDIT,
     "gsplat": GSPLAT_MODELS,
+    "fal_world": WORLD_MODELS,
     "mesh": {
         "fal-ai/trellis-2": "Trellis 2",
         MESHY_75: "Meshy 7.5",

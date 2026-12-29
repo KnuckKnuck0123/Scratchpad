@@ -611,6 +611,29 @@ class Workspace:
         self.save(project)
         return project
 
+    def upload_world_stage(self, project, stage_ref):
+        if not self.credentials:
+            raise ValueError("Connect your Fal API key in Scratchpad Settings first.")
+        ref = stage_ref or "source"
+        if ref == "selected":
+            ref = project.get("active_base") or "source"
+        if isinstance(ref, str) and ref.startswith("recipe:"):
+            raise ValueError("Run the connected upstream image card first.")
+        if ref == "source":
+            fname = "source.png"
+        else:
+            stage = next((s for s in project.get("stages", []) if s["id"] == ref), None)
+            if not stage or stage.get("operation") == "segment" or stage.get("media_type", "image") != "image":
+                raise ValueError("Choose a completed image as the World starting frame.")
+            fname = stage["file"]
+        directory = self.path(project["id"]).resolve()
+        path = (directory / fname).resolve()
+        path.relative_to(directory)
+        if not path.is_file():
+            raise ValueError("Starting image could not be found on disk.")
+        image_url = self.credentials.upload_image_bytes(path.read_bytes(), file_name=path.name)
+        return {"image_url": image_url, "file": fname}
+
     def run_context(self, project, data):
         context = copy.deepcopy(project)
         op = data["operation"]

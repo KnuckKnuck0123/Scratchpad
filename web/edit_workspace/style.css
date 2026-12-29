@@ -4461,3 +4461,155 @@ body.studio-mode .node.has-media:not(.selected):not(:focus-within):not(.is-runni
   border: 1px solid #0b0b0c;
   cursor: nwse-resize;
 }
+
+
+/* Fal Worlds Live WebRTC Container */
+.world-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0d0e12;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.world-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  outline: none;
+}
+
+.world-hud-top {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  z-index: 6;
+}
+
+.world-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(10, 10, 14, 0.8);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.world-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: liveDotPulse 1s ease-in-out infinite;
+}
+
+.world-hud-btn {
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  border-radius: var(--radius-pill);
+  background: rgba(10, 10, 14, 0.78);
+  color: #f4f4f8;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+}
+
+.world-hud-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.world-hud-btn.is-rec {
+  background: rgba(239, 68, 68, 0.85);
+  border-color: #fca5a5;
+  color: #ffffff;
+}
+
+.world-stop-btn {
+  margin-left: auto;
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+}
+
+.world-stop-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.48);
+}
+
+.world-hud-bottom {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  z-index: 6;
+}
+
+.world-dpad {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 24px);
+  grid-template-rows: repeat(2, 24px);
+  gap: 3px;
+}
+
+.world-dpad-btn {
+  padding: 0;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 4px;
+  background: rgba(10, 10, 14, 0.78);
+  color: #f4f4f8;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.world-dpad-btn.active,
+.world-dpad-btn:active {
+  background: #38bdf8;
+  color: #0b0b0c;
+}
+
+.world-hint-pill {
+  font-size: 10px;
+  color: #cbd5e1;
+  background: rgba(10, 10, 14, 0.72);
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.world-steer-row {
+  display: flex;
+  gap: 5px;
+  width: 100%;
+  background: rgba(10, 10, 14, 0.8);
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.world-steer-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  padding: 3px 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f4f8;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+}

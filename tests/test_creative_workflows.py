@@ -495,3 +495,94 @@ def test_describe_image_validation_graph_caption_extract_and_poll(tmp_path, monk
     assert st["media_type"] == "text"
     assert st["text"] == txt1
     assert (ws.path(project["id"]) / st["file"]).read_text(encoding="utf-8") == txt1
+
+
+def test_fal_world_models_catalog_and_proxy_url_validation():
+    import pytest
+
+    import studio_credentials
+    import update_fal_catalog
+
+    assert "worlds" in update_fal_catalog.SUPPORTED_CATEGORIES
+    assert studio_models.OPERATION_CATEGORY["fal_world"] == "worlds"
+    expected_eps = {
+        "robbyant/lingbot-world-2",
+        "alibaba/abot-world-0",
+        "minimax/h3-max/director",
+        "minimax/h3-max/reference-director",
+    }
+    configured_eps = set(studio_models.MODELS["fal_world"].keys())
+    assert expected_eps.issubset(configured_eps)
+    for ep in expected_eps:
+        studio_models.validate_model("fal_world", ep)
+    with pytest.raises(ValueError):
+        studio_models.validate_model("fal_world", "fal-ai/not-a-world-model")
+
+    # Valid Fal WMA / signaling proxy URLs
+    for valid_url in [
+        "https://wma.fal.run/ice",
+        "https://wma.fal.run/session",
+        "https://wma.fal.run/session/heartbeat",
+        "https://fal.run/robbyant/lingbot-world-2/ice",
+        "https://fal.ai/api/check",
+    ]:
+        assert studio_credentials.validate_fal_proxy_url(valid_url) == valid_url
+
+    # Invalid / SSRF proxy URLs must be rejected
+    for bad_url in [
+        "",
+        "http://wma.fal.run/ice",
+        "https://user:pass@wma.fal.run/ice",
+        "https://localhost:8188/secret",
+        "https://169.254.169.254/latest/meta-data",
+        "https://fal.ai.evil.com/steal",
+        "https://evilfal.run/steal",
+    ]:
+        with pytest.raises(ValueError):
+            studio_credentials.validate_fal_proxy_url(bad_url)
+
+
+def test_fal_world_upload_stage_and_installer_manifest(tmp_path, monkeypatch):
+    import json
+    import types
+    import pytest
+
+    import install_studio
+    import studio_credentials
+
+    ws, project, _ = _workspace_with_images(tmp_path, count=1)
+    ws.credentials = studio_credentials.FalCredentials(
+        store=types.SimpleNamespace(supported=True, read=lambda: "fal-test-key")
+    )
+
+    called = {}
+
+    def fake_upload(self, raw_bytes, file_name="world-start.png"):
+        called["bytes"] = len(raw_bytes)
+        called["file_name"] = file_name
+        return "https://fal.media/files/world-start.png"
+
+    monkeypatch.setattr(studio_credentials.FalCredentials, "upload_image_bytes", fake_upload)
+    out = ws.upload_world_stage(project, "source")
+    assert out["image_url"] == "https://fal.media/files/world-start.png"
+    assert out["file"] == "source.png"
+    assert called["bytes"] > 0
+
+    with pytest.raises(ValueError):
+        ws.upload_world_stage(project, "../outside.png")
+
+    for required_asset in [
+        "web/edit_workspace/fal-worlds.bundle.js",
+        "web/edit_workspace/fal-world-client.js",
+        "web/edit_workspace/fal-client.LICENSE",
+    ]:
+        assert required_asset in install_studio.STUDIO_FILES
+        assert (Path(__file__).resolve().parents[1] / required_asset).is_file()
+
+    recipes_path = Path(__file__).resolve().parents[1] / "catalog" / "studio_recipes.json"
+    recipes = json.loads(recipes_path.read_text(encoding="utf-8"))["recipes"]
+    world_recipe = next(r for r in recipes if r["id"] == "fal-world")
+    assert world_recipe["operation"] == "fal_world"
+    assert world_recipe["optional_input"] is True
+    assert world_recipe["media_type"] == "world"
+
