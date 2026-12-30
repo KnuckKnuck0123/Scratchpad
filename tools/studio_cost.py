@@ -4,7 +4,7 @@ import json
 import math
 
 from PIL import Image
-from studio_models import FLUX_DEV, FLUX_KREA, FLUX_3_FIRST_LAST, FLUX_3_MAX_KEYFRAMES, KREA_3, MUSE_VIDEO_2, NANO_BANANA_3, SCHNELL, SEEDANCE_FLASH, SEEDANCE_GLOBAL, TOPAZ_CREATIVE, VEO_31_FAST_FIRST_LAST, VEO_31_FIRST_LAST, Z_IMAGE
+from studio_models import FLUX_DEV, FLUX_KREA, FLUX_3_FIRST_LAST, FLUX_3_MAX_KEYFRAMES, KREA_3, LLM_MODELS, MUSE_VIDEO_2, NANO_BANANA_3, SCHNELL, SEEDANCE_FLASH, SEEDANCE_GLOBAL, TOPAZ_CREATIVE, VEO_31_FAST_FIRST_LAST, VEO_31_FIRST_LAST, Z_IMAGE
 
 
 LOCAL_OPERATIONS = {"cutout", "export", "compare", "local_upscale", "local_canny", "local_crop", "local_collage", "local_last_frame", "local_video_join"}
@@ -17,22 +17,17 @@ def estimate(graph, input_dir):
 
     if class_type == "ScratchpadLLMPartner":
         provider = inputs.get("provider", "gemini")
+        if provider != "gemini":
+            raise ValueError("Unsupported LLM provider.")
         model = inputs.get("model", "")
-        if provider == "llm" and (model == "ollama-local" or "ollama" in model.lower() or model == "local"):
-            return {
-                "usd": 0,
-                "endpoint": model or "ollama-local",
-                "basis": "Free local Ollama",
-                "checked": "2026-12-16",
-                "source": "https://ollama.com",
-                "provider_jobs": 0,
-            }
+        if model and model not in LLM_MODELS:
+            raise ValueError("Choose a compatible model for this recipe.")
         return {
             "usd": None,
-            "endpoint": model or provider,
-            "basis": "Billed to your Gemini / LLM API key (token-based)",
-            "checked": "2026-12-16",
-            "source": "https://ai.google.dev/pricing" if provider == "gemini" else "",
+            "endpoint": model or "gemini-2.5-flash",
+            "basis": "Billed to your Google Gemini API key (token-based)",
+            "checked": "2026-12-30",
+            "source": "https://ai.google.dev/pricing",
             "provider_jobs": 1,
         }
 

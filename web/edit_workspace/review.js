@@ -83,19 +83,12 @@ window.resetSessionSpend = function resetSessionSpend() {
 };
 
 function isZeroCostOperation(request) {
-  if (ZERO_COST_OPERATIONS.has(request.operation)) return true;
-  if (request.operation === "llm_partner" && request.provider === "llm" && request.endpoint === "ollama-local") {
-    return true;
-  }
-  return false;
+  return ZERO_COST_OPERATIONS.has(request.operation);
 }
 
 function providerDisplayName(request) {
-  if (request.operation === "gemini_render" || (request.operation === "llm_partner" && (request.provider || "gemini") === "gemini")) {
+  if (request.operation === "gemini_render" || request.operation === "llm_partner") {
     return "Google Gemini";
-  }
-  if (request.operation === "llm_partner" && request.provider === "llm") {
-    return "LLM API";
   }
   return "Fal";
 }
@@ -536,7 +529,7 @@ window.runPipelineWaves = async function runPipelineWaves(waves) {
         if (!isZeroCostOperation(req)) {
           const quote = await api("quote", req);
           if (quote?.credential_source === "none") {
-            throw new Error("Connect a Fal API key in Settings before running paid pipeline steps.");
+            throw new Error(`Connect a ${providerDisplayName(req)} API key in Settings before running paid pipeline steps.`);
           }
           if (quote?.token) req.quote_token = quote.token;
           if (quote?.usd) req._quoteUsd = Number(quote.usd) || 0;

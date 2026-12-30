@@ -273,23 +273,9 @@ function element(tag, text, className) {
   return item;
 }
 
-function isLocalLlmConfigured() {
-  const url = typeof providerSettingsCache === "object" ? providerSettingsCache?.llm?.base_url : "";
-  if (!url) return true;
-  try {
-    const host = new URL(url).hostname;
-    return host === "localhost" || host === "127.0.0.1" || host === "::1";
-  } catch {
-    return false;
-  }
-}
-
 function recipeCostBadge(item, definition) {
   if (definition.utility_node) return definition.operation === "prompt_node" ? "TEXT" : definition.operation === "image_node" ? "IMG" : "FREE";
-  if (definition.operation === "llm_partner") {
-    if ((item.provider || "gemini") === "llm") return isLocalLlmConfigured() ? "LOCAL" : "LLM";
-    return "GEMINI";
-  }
+  if (definition.operation === "llm_partner") return "GEMINI";
   const cost = String(definition.cost || "");
   if (/local/i.test(cost) && !/fal/i.test(cost)) return "FREE";
   if (/gemini/i.test(cost)) return "GEMINI";
@@ -299,12 +285,12 @@ function recipeCostBadge(item, definition) {
 
 function recipeDotClass(definition) {
   if (definition.operation === "image_node") return "dot-media-node";
-  if (definition.operation === "prompt_node") return "dot-think";
+  if (["prompt_node", "llm_partner", "describe_image"].includes(definition.operation)) return "dot-think";
   if (["sticky_note", "section_frame"].includes(definition.operation)) return "dot-organize";
   if (definition.media_type === "video" || definition.media_type === "mesh" || definition.group === "Motion / 3D") {
     return "dot-media";
   }
-  if (["cutout", "compare", "local_canny", "local_upscale", "llm_partner"].includes(definition.operation) ||
+  if (["cutout", "compare", "local_canny", "local_upscale"].includes(definition.operation) ||
       (/local/i.test(String(definition.cost || "")) && !/fal/i.test(String(definition.cost || "")))) {
     return "dot-free";
   }
@@ -561,11 +547,12 @@ function buildRecipeRequest(item, definition) {
     req.light_direction = item.light_direction || "side";
   }
   if (definition.operation === "llm_partner") {
-    req.provider = item.provider || "gemini";
+    req.provider = "gemini";
     req.system_role = item.system_role || "Prompt Director";
-    req.endpoint = req.provider === "llm"
-      ? (isLocalLlmConfigured() ? "ollama-local" : "openai-compatible")
-      : (item.endpoint || definition.endpoint || "gemini-2.5-flash");
+    const ep = item.endpoint;
+    req.endpoint = (ep && !["ollama-local", "openai-compatible"].includes(ep))
+      ? ep
+      : (definition.endpoint || "gemini-2.5-flash");
   }
   if (item.prompt_source) req.prompt_source = item.prompt_source;
   return req;
@@ -646,9 +633,9 @@ async function addRecipe(definition, inputStage = null, customPosition = null) {
     }
   }
   if (definition.operation === "llm_partner") {
-    item.provider = definition.provider || "gemini";
+    item.provider = "gemini";
     item.system_role = (definition.system_roles || [])[0] || "Prompt Director";
-    item.endpoint = item.provider === "llm" ? (isLocalLlmConfigured() ? "ollama-local" : "openai-compatible") : (definition.endpoint || "gemini-2.5-flash");
+    item.endpoint = definition.endpoint || "gemini-2.5-flash";
   }
   if (definition.operation === "compare") {
     const candidates = project.stages.filter(s => ["render_a", "render_b"].includes(s.operation));
@@ -1505,26 +1492,12 @@ function makeRecipeCard(item, definition) {
 
   const body = element("div", undefined, "node-body");
 
-  let providerSelect, roleSelect;
+  let roleSelect;
   if (isLlm) {
-    const providerLabel = element("label", "Provider");
-    providerSelect = element("select");
-    providerSelect.add(new Option("Google Gemini", "gemini"));
-    providerSelect.add(new Option("Local Ollama & OpenAI", "llm"));
-    providerSelect.value = item.provider || "gemini";
-    providerSelect.onchange = () => {
-      item.provider = providerSelect.value;
-      item.endpoint = item.provider === "llm"
-        ? (isLocalLlmConfigured() ? "ollama-local" : "openai-compatible")
-        : (definition.endpoint || "gemini-2.5-flash");
-      costBadge.textContent = recipeCostBadge(item, definition);
-      updateRunButtonLabel();
-      recipeControls();
-      saveSoon();
-    };
-    providerLabel.append(providerSelect);
-    body.append(providerLabel);
-
+    if (item.provider && item.provider !== "gemini") item.provider = "gemini";
+    if (!item.endpoint || ["ollama-local", "openai-compatible"].includes(item.endpoint)) {
+      item.endpoint = definition.endpoint || "gemini-2.5-flash";
+    }
     const roleLabel = element("label", "Role");
     roleSelect = element("select");
     const roles = definition.system_roles || ["Prompt Director", "Architectural Critique", "Material Palette", "Motion Prompt Writer"];
@@ -1583,7 +1556,7 @@ function makeRecipeCard(item, definition) {
   function updateRunButtonLabel() {
     let text = "Generate";
     if (isLlm) {
-      text = ((item.provider || "gemini") === "llm" && isLocalLlmConfigured()) ? "Run Local" : "Run";
+      text = "Run";
     } else if (isWorld) {
       text = activeWorldSessions.has(item.id) ? "Stop World" : "Start World (Live)";
     } else if (definition.generate_label && op === "local_crop") {
@@ -2545,7 +2518,7 @@ function makeRecipeCard(item, definition) {
     inlineMeshStage, inlineMeshBtn, worldStage, worldVideo, worldTimerEl, worldDpadWrap, worldSteerRow, worldMuteBtn, worldRecBtn, titleSpan,
     runButton, updateRunButtonLabel, costBadge, send, downloadPbrBtn, variants, status, maskButton,
     framePosBtns, frameTimeChip, videoJoinPill, multiRefPill, anglePresetBtns, outpaintPresetBtns, relightPresetBtns,
-    sketch, renderedSketch, prompt, providerSelect, roleSelect, llmOutputBox, llmOutput,
+    sketch, renderedSketch, prompt, roleSelect, llmOutputBox, llmOutput,
     inspectMesh, inspectBtn, duplicateBtn, quickHeroBtn, quickSyncBtn, quickExpandBtn, quickMarkupBtn, quickCopyBtn, quickDownloadBtn, removeBtn, activeStage: null, beforeStage: null,
   });
   return recipeNodes.get(item.id);
@@ -2663,7 +2636,6 @@ function renderRecipeCards() {
         btn.classList.toggle("active", st === val);
       }
     }
-    if (parts.providerSelect) parts.providerSelect.value = item.provider || "gemini";
     if (parts.roleSelect && item.system_role) parts.roleSelect.value = item.system_role;
     if (parts.prompt && document.activeElement !== parts.prompt) parts.prompt.value = item.prompt || "";
 
@@ -3098,7 +3070,7 @@ function recipeControls() {
   $("recipes-open").disabled = !project;
   for (const parts of recipeNodes.values()) {
     const cardBusy = !!(typeof window.jobForRecipe === "function" && window.jobForRecipe(parts.item.id));
-    for (const control of [parts.runButton, parts.maskButton, parts.send, parts.model, parts.modelPill, parts.duplicateBtn, parts.quickSyncBtn, parts.removeBtn, parts.providerSelect, parts.roleSelect, ...(parts.variants?.querySelectorAll?.("button") || [])]) {
+    for (const control of [parts.runButton, parts.maskButton, parts.send, parts.model, parts.modelPill, parts.duplicateBtn, parts.quickSyncBtn, parts.removeBtn, parts.roleSelect, ...(parts.variants?.querySelectorAll?.("button") || [])]) {
       if (control) control.disabled = cardBusy;
     }
     const worldBusy = activeWorldSessions.has(parts.item.id);

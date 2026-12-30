@@ -107,7 +107,6 @@ def test_macos_studio_credentials_import_and_keychain_lifecycle(monkeypatch):
     assert isinstance(module.FalCredentials().store, module.MacKeyStore)
     registry = module.ProviderRegistry()
     assert isinstance(registry.gemini_store, module.MacKeyStore)
-    assert isinstance(registry.llm_store, module.MacKeyStore)
 
     # Mock Security.framework and CoreFoundation.framework for MacKeyStore read/write/disconnect
     handles = {}

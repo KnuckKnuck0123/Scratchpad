@@ -11,10 +11,10 @@ Open a saved project from the **Project** picker. **Move to Trash** hides the pr
 - **Fan out models…:** Click **Fan out models…** on **Source** (or **Fan out prompt…** on an **LLM Design Partner** card) to spawn 2–4 models side-by-side with an optional auto-wired **Comparison board**.
 - **Open in ComfyUI (Glass Box):** Click **Open in ComfyUI** on any card or saved stage to convert its underlying pipeline into a left-to-right ComfyUI workflow graph and load it directly onto the native ComfyUI canvas (or download `.comfyui.json` when running standalone).
 
-## Providers & zero-cost local tools
+## Providers and zero-cost local tools
 
-- Open **Settings** to manage **Fal**, **Google Gemini (AI Studio)**, and **LLM / Local Ollama** (`http://127.0.0.1:11434/v1` or any OpenAI-compatible API). Keys are saved in Windows Credential Manager / macOS Keychain and excluded from `.scratchpad.zip` bundles.
-- **Local · Free** recipes (`Local Canny Edges`, `Local Lanczos Upscale`, `Cut out selection`, `Comparison board`, and local Ollama) execute without provider fees or cost confirmation prompts.
+- Open **Settings** to manage **Fal** and optional **Google Gemini (AI Studio)** keys. Keys are saved in Windows Credential Manager or macOS Keychain and excluded from `.scratchpad.zip` bundles.
+- **Local · Free** recipes (`Local Canny Edges`, `Local Lanczos Upscale`, `Crop / Detail`, `Collage / Moodboard`, `Cut out selection`, `Comparison board`, `Extract Last Frame`, and `Join Video Clips`) execute locally without provider fees or cost confirmation prompts.
 
 ## Add and connect recipes
 

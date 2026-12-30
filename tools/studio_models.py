@@ -167,8 +167,6 @@ WORLD_MODELS = {
 LLM_MODELS = {
     "gemini-2.5-flash": "Gemini 2.5 Flash (Fast)",
     "gemini-2.5-pro": "Gemini 2.5 Pro",
-    "ollama-local": "Local Ollama (Free)",
-    "openai-compatible": "OpenAI / OpenRouter",
 }
 DIRECT_OPERATIONS = {"gemini_render", "llm_partner"}
 

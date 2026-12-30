@@ -6,10 +6,6 @@ var providerSettingsCache = null;
   const falStatus = $("fal-status");
   const geminiKey = $("gemini-key");
   const geminiStatus = $("gemini-status");
-  const llmBaseUrl = $("llm-base-url");
-  const llmModel = $("llm-model");
-  const llmKey = $("llm-key");
-  const llmStatus = $("llm-status");
   const share = $("bundle-dialog");
   let saving = false;
   let currentStatus = {};
@@ -20,7 +16,6 @@ var providerSettingsCache = null;
       supported: !!status.supported,
       fal: { source: status.source || "none", configured: status.source !== "none" },
       gemini: { source: "none", configured: false },
-      llm: { source: "none", configured: false, base_url: "", model: "" },
     };
   }
 
@@ -49,19 +44,6 @@ var providerSettingsCache = null;
     if (!response.ok) throw new Error(status.error || response.statusText);
     return status;
   }
-
-  function selectSettingsTab(tabName) {
-    document.querySelectorAll(".advanced-providers [data-settings-tab]").forEach((tab) => {
-      tab.setAttribute("aria-selected", String(tab.dataset.settingsTab === tabName));
-    });
-    document.querySelectorAll(".advanced-providers [data-settings-panel]").forEach((panel) => {
-      panel.hidden = panel.dataset.settingsPanel !== tabName;
-    });
-  }
-
-  document.querySelectorAll(".advanced-providers [data-settings-tab]").forEach((tab) => {
-    tab.onclick = () => selectSettingsTab(tab.dataset.settingsTab);
-  });
 
   function showStatus(status) {
     currentStatus = status;
@@ -96,17 +78,6 @@ var providerSettingsCache = null;
         : "Gemini settings require the updated backend provider endpoint.";
     $("gemini-form").hidden = !status.supported;
     $("gemini-disconnect").hidden = !gemini.configured;
-
-    const llm = status.llm || { source: "none", configured: false, base_url: "", model: "" };
-    llmStatus.textContent = llm.configured
-      ? "Configured: " + (llm.base_url || "http://127.0.0.1:11434/v1") + (llm.model ? " · " + llm.model : "")
-      : providersEndpointSupported
-        ? "Not configured. Point to local Ollama (e.g. http://127.0.0.1:11434/v1) or an OpenAI-compatible API."
-        : "LLM settings require the updated backend provider endpoint.";
-    if (llm.base_url && document.activeElement !== llmBaseUrl) llmBaseUrl.value = llm.base_url;
-    if (llm.model && document.activeElement !== llmModel) llmModel.value = llm.model;
-    $("llm-form").hidden = !status.supported;
-    $("llm-disconnect").hidden = !llm.configured;
 
     if (typeof renderRecipeCards === "function" && project) renderRecipeCards();
   }
@@ -145,21 +116,18 @@ var providerSettingsCache = null;
     showStatus(await providerSettings());
     key.value = "";
     geminiKey.value = "";
-    llmKey.value = "";
     const advancedProviders = settings?.querySelector(".advanced-providers");
     if (advancedProviders) advancedProviders.open = false;
-    selectSettingsTab("gemini");
     settings.showModal();
   });
   $("settings-close").onclick = () => settings.close();
   settings.addEventListener("close", () => {
     key.value = "";
     geminiKey.value = "";
-    llmKey.value = "";
   });
 
   function setBusy(busy) {
-    for (const id of ["fal-connect", "fal-disconnect", "gemini-connect", "gemini-disconnect", "llm-connect", "llm-disconnect"]) {
+    for (const id of ["fal-connect", "fal-disconnect", "gemini-connect", "gemini-disconnect"]) {
       if ($(id)) $(id).disabled = busy;
     }
   }
@@ -195,19 +163,6 @@ var providerSettingsCache = null;
     changeProvider("gemini", { key: value }, geminiStatus, "Saving Google Gemini key…");
   };
   $("gemini-disconnect").onclick = () => changeProvider("gemini", { disconnect: true }, geminiStatus, "Disconnecting…");
-
-  $("llm-form").onsubmit = (event) => {
-    event.preventDefault();
-    const payload = {
-      base_url: llmBaseUrl.value.trim() || "http://127.0.0.1:11434/v1",
-      model: llmModel.value.trim(),
-    };
-    const k = llmKey.value.trim();
-    llmKey.value = "";
-    if (k) payload.key = k;
-    changeProvider("llm", payload, llmStatus, "Saving LLM settings…");
-  };
-  $("llm-disconnect").onclick = () => changeProvider("llm", { disconnect: true }, llmStatus, "Disconnecting…");
 
   $("bundle-export").onclick = () => { if (typeof closeMoreMenu === "function") closeMoreMenu(); share.showModal(); };
   $("bundle-close").onclick = () => share.close();

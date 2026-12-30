@@ -215,28 +215,13 @@
     <p class="fast-run-hint">Cheap single-card runs below this limit start immediately. Batch Run All and unknown or higher costs always ask first.</p>
   </section>
   <details class="advanced-providers">
-    <summary>Experimental providers (Google Gemini &amp; Local Ollama)</summary>
-    <div class="settings-tabs" role="tablist" aria-label="Experimental Providers">
-      <button type="button" role="tab" id="tab-gemini" data-settings-tab="gemini" aria-selected="true">Google Gemini</button>
-      <button type="button" role="tab" id="tab-llm" data-settings-tab="llm" aria-selected="false">LLM / Ollama</button>
-    </div>
-    <section data-settings-panel="gemini" role="tabpanel" aria-labelledby="tab-gemini">
-      <p id="gemini-status" role="status"></p>
-      <form id="gemini-form" autocomplete="off">
-        <label>Google Gemini API key<input id="gemini-key" type="password" required maxlength="512" autocomplete="off" spellcheck="false"></label>
-        <div class="row"><button id="gemini-connect">Save Gemini key</button><button type="button" id="gemini-disconnect">Disconnect</button></div>
-      </form>
-      <p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio keys</a></p>
-    </section>
-    <section data-settings-panel="llm" role="tabpanel" aria-labelledby="tab-llm" hidden>
-      <p id="llm-status" role="status"></p>
-      <form id="llm-form" autocomplete="off">
-        <label>Base URL<input id="llm-base-url" type="url" placeholder="http://127.0.0.1:11434/v1" maxlength="512" spellcheck="false"></label>
-        <label>Model<input id="llm-model" type="text" placeholder="llama3.2" maxlength="256" spellcheck="false"></label>
-        <label>API key (optional for local Ollama)<input id="llm-key" type="password" maxlength="512" autocomplete="off" spellcheck="false"></label>
-        <div class="row"><button id="llm-connect">Save LLM settings</button><button type="button" id="llm-disconnect">Disconnect</button></div>
-      </form>
-    </section>
+    <summary>Experimental provider (Google Gemini)</summary>
+    <p id="gemini-status" role="status"></p>
+    <form id="gemini-form" autocomplete="off">
+      <label>Google Gemini API key<input id="gemini-key" type="password" required maxlength="512" autocomplete="off" spellcheck="false"></label>
+      <div class="row"><button id="gemini-connect">Save Gemini key</button><button type="button" id="gemini-disconnect">Disconnect</button></div>
+    </form>
+    <p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio keys</a></p>
   </details>
 </dialog>
 <dialog id="bundle-dialog" aria-labelledby="bundle-title">

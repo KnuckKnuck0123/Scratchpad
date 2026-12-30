@@ -29,9 +29,9 @@ Closed node-based AI canvases lock your prompts, media, and pricing behind propr
 
 | Capability | Closed SaaS Canvas Tools | Scratchpad (Glass Box) |
 | --- | --- | --- |
-| **Pricing & Keys** | Monthly seat fee + token markup | **100% Free & MIT** — bring your own Fal / Gemini / Ollama key at raw provider cost |
-| **Under the Hood** | Black-box proprietary pipelines | **Glass Box:** Click **Open in ComfyUI** on any card or result to inspect and tweak its live LiteGraph workflow |
-| **Model Selection** | Limited curated presets | **1,478 active Fal models** auto-mapped + Google Gemini + Local Ollama + zero-cost local tools |
+| **Pricing & Keys** | Monthly seat fee and token markup | **100% Free & MIT**. Bring your own Fal or Google Gemini key at raw provider cost. |
+| **Under the Hood** | Black-box proprietary pipelines | **Glass Box.** Click **Open in ComfyUI** on any card or result to inspect and edit its LiteGraph workflow. |
+| **Model Selection** | Limited curated presets | **1,478 active Fal models** auto-mapped, plus Google Gemini and zero-cost local tools. |
 | **Credential Storage** | Cloud account / plaintext tokens | **Windows Credential Manager** & **macOS Keychain** — never written to disk or shared bundles |
 | **Portability** | Proprietary cloud lock-in | Portable `.scratchpad.zip` bundles with full visual lineage, masks, 3D GLBs & estimates |
 
@@ -76,8 +76,8 @@ Start from a quick tablet/mouse drawing, snap a notebook sketch (like the **Snip
 
 ### 2. Creative Core Workflows, Video, 3DGS Splats & PBR Studio
 Generate, restyle, extend, and inspect across images, video, 3D meshes, and 3D Gaussian Splats without spinning up multi-GB local GPU weights:
-- **Creative Image Workflows:** `Image from References` (1–4 wired reference images with no camera lock), `Change Camera Angle` (orbit presets & sliders), `Expand / Outpaint` (`16:9`, `9:16`, `21:9`, or `+25%` zoom out), and `Relight` (`Golden Hour`, `Blue Hour`, `Soft`, `Studio`, `Dramatic`, `Neon`).
-- **Video & Foley Audio:** `Text to Video`, `Reference to Video` (1–4 images), `Still to video` (including `FLUX 3 Max Keyframes` and `First→Last Frame`), `Video to Video / Extend`, `Add Sound / Foley` (`Kling Video-to-Audio`), plus free local `Extract Frame` (with hover scrub slider) and `Join Video Clips`.
+- **Creative Core & Chained Pipelines:** `Image from References` (1 to 4 wired reference images with no camera lock), `Change Camera Angle`, `Expand / Outpaint`, `Relight`, `Run Chain` topological multi-wave execution, zero-cost `Collage / Moodboard`, and `Describe Image`.
+- **Video, Foley & Interactive Worlds:** `Text to Video`, `Reference to Video` (1 to 4 images), `Still to video` (`FLUX 3 Max Keyframes` and `First→Last Frame`), `Video to Video / Extend`, `Add Sound / Foley`, free local `Extract Frame` and `Join Video Clips`, plus live WebRTC `Explore World (Live)` with WASD controls, Director steering, and frame capture.
 - **Analyze & PBR Materials:** `Depth Map` (`Depth Anything V2`, `Marigold V2`), `Material ID Pass` (`SAM 2 Auto-Segment`), `Detect Elements` (`Florence-2`), `PBR Material Pack` & 6-map `Extract PBR Maps` (`PATINA PBR`, 1-click `.zip` download).
 - **Interactive 3D GLB & 3DGS Splat (`.ply`):** Inspect Three.js `.glb` meshes (`Trellis 2`, `Meshy`) and offline WebGL2 **3D Gaussian Splats (`.ply`)** (`Sperid Labs Idol`, `SAM 3D Objects`) right inside any card — with 1-click **`Snap` / `Snapshot → Board`** to drop any orbited angle back onto the canvas as an Image card.
 
@@ -119,7 +119,7 @@ Generate, restyle, extend, and inspect across images, video, 3D meshes, and 3D G
 
 ### Option 1 — 1-Click Installer (Recommended for Windows & macOS)
 
-1. Download **`scratchpad-v1.0.0-beta.5.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
+1. Download **`scratchpad-v1.0.0-beta.6.zip`** from [**Releases → Latest**](https://github.com/KnuckKnuck0123/Scratchpad/releases/latest) and unzip it.
 2. Double-click the setup script for your OS:
    - **Windows:** double-click **`install.bat`**
    - **macOS (Apple Silicon):** double-click **`install.command`** *(if Gatekeeper asks, right-click → **Open**)*
@@ -154,7 +154,7 @@ Pass `--comfy-root <path>` if your ComfyUI folder is in a custom location.
 1. Create an API key on [fal.ai/dashboard/keys](https://fal.ai/dashboard/keys) using the **API** preset.
 2. Inside Scratchpad, open **Settings → Fal.ai API Key**, paste your key, and click **Verify & Save Fal Key**.
 
-*(Optional)* Configure **Google Gemini** or local **Ollama** (`http://127.0.0.1:11434/v1`) under **Settings → Experimental providers**.
+*(Optional)* Configure **Google Gemini** under **Settings → Experimental provider (Google Gemini)**.
 
 ---
 

@@ -885,15 +885,17 @@ class Workspace:
             prompt = data.get("prompt", "").strip()
             if not prompt:
                 raise ValueError("Enter a prompt or question for the AI partner.")
+            if "provider" in data and data["provider"] not in (None, "", "gemini"):
+                raise ValueError("Unsupported LLM provider.")
             endpoint = data.get("endpoint") or "gemini-2.5-flash"
             studio_models.validate_model(operation, endpoint)
-            provider = data.get("provider")
-            if provider not in ("gemini", "llm"):
-                provider = "llm" if endpoint in ("ollama-local", "openai-compatible") else "gemini"
-            model = (data.get("model") or endpoint).strip()
+            raw_model = data.get("model")
+            if raw_model not in (None, "") and str(raw_model).strip() not in studio_models.LLM_MODELS:
+                raise ValueError("Choose a compatible model for this recipe.")
+            model = (str(raw_model).strip() if raw_model not in (None, "") else endpoint)
             system_role = data.get("system_role") or "Prompt Director"
             partner_inputs = {
-                "provider": provider,
+                "provider": "gemini",
                 "model": model,
                 "system_role": system_role,
                 "prompt": prompt,
@@ -1359,17 +1361,6 @@ class Workspace:
             node(10, "PreviewAny", source=["4", 2 if operation == "segment" else 1])
         return nodes
 
-    def _is_free_ollama(self, data, graph=None):
-        if data.get("operation") != "llm_partner":
-            return False
-        if data.get("endpoint") == "ollama-local":
-            return True
-        if graph:
-            inputs4 = graph.get("4", {}).get("inputs", {})
-            if inputs4.get("provider") == "llm" and inputs4.get("model") in ("ollama-local", "local"):
-                return True
-        return data.get("provider") == "llm" and data.get("model") in (None, "", "ollama-local")
-
     def quote(self, project, data):
         if self._job_conflict(project, data):
             raise ValueError("Wait for the active stage on this card to finish.")
@@ -1380,14 +1371,9 @@ class Workspace:
         estimate = studio_cost.estimate(graph, self.input)
         if data["operation"] == "sketch_render":
             estimate["image_uploads"] = 1 + int("image_2" in graph["4"]["inputs"])
-        if data["operation"] == "gemini_render" or (
-            data["operation"] == "llm_partner" and graph["4"]["inputs"].get("provider") == "gemini"
-        ):
+        if data["operation"] in ("gemini_render", "llm_partner"):
             if self.providers:
                 estimate["credential_source"] = self.providers.status()["gemini"]["source"]
-        elif data["operation"] == "llm_partner":
-            if self.providers:
-                estimate["credential_source"] = self.providers.status()["llm"]["source"]
         elif self.credentials:
             estimate["credential_source"] = self.credentials.status()["source"]
         token = str(uuid.uuid4())
@@ -1404,9 +1390,7 @@ class Workspace:
                   "low_threshold", "high_threshold", "upscale_model", "scale", "upscale_method", "width", "height")
         request = {field: data[field] for field in fields if field in data}
         token = data.get("quote_token")
-        skip_quote = request["operation"] in studio_cost.LOCAL_OPERATIONS or (
-            self._is_free_ollama(request) and not token
-        )
+        skip_quote = request["operation"] in studio_cost.LOCAL_OPERATIONS
         if not skip_quote:
             quote = getattr(self, "_quotes", {}).pop(token, None)
             if not quote or quote[0] <= monotonic() or quote[1] != project["id"]:
@@ -1647,23 +1631,27 @@ class Workspace:
         scoped = False
         try:
             if operation not in studio_cost.LOCAL_OPERATIONS:
-                if operation == "gemini_render" or (
-                    operation == "llm_partner" and graph["4"]["inputs"].get("provider") == "gemini"
-                ):
+                if operation in ("gemini_render", "llm_partner"):
                     if self.providers:
-                        scoped = self.providers.bind_gemini(run_id)
-                        if scoped:
-                            self.require_scoped_prompt_support()
-                elif operation == "llm_partner":
-                    if self.providers:
-                        scoped = self.providers.bind_llm(run_id)
-                        if scoped:
-                            self.require_scoped_prompt_support()
-                elif self.credentials:
-                    scoped = self.credentials.bind(run_id)
-                    if scoped:
                         self.require_scoped_prompt_support()
+                        scoped = self.providers.bind_gemini(run_id)
+                elif self.credentials:
+                    self.require_scoped_prompt_support()
+                    scoped = self.credentials.bind(run_id)
             self.save(project)
+        except Exception:
+            if scoped:
+                if self.credentials:
+                    self.credentials.release(run_id)
+                if self.providers:
+                    self.providers.release_all(run_id)
+            jobs.pop(run_id, None)
+            if isinstance(project.get("job"), dict) and project["job"].get("id") == run_id:
+                project["job"] = None
+            self._sync_jobs(project)
+            self.save(project)
+            raise
+        try:
             payload = {"prompt": graph, "extra_data": {"edit_workspace": snapshot}}
             if scoped:
                 payload["prompt_id"] = run_id
@@ -1679,6 +1667,8 @@ class Workspace:
                 if self.providers:
                     self.providers.release_all(run_id)
             jobs.pop(run_id, None)
+            if isinstance(project.get("job"), dict) and project["job"].get("id") == run_id:
+                project["job"] = None
             self._sync_jobs(project)
             self.save(project)
             raise
@@ -1732,9 +1722,15 @@ class Workspace:
             matching = next((entry for entry in entries
                              if entry[3].get("edit_workspace", {}).get("id") == job["id"]), None)
             if not matching:
-                project["error"] = "Submission status is unknown. Check the ComfyUI queue before retrying."
-                project["updated_at"] = _now_iso()
-                self.save(project)
+                if self.credentials:
+                    self.credentials.release(job["id"])
+                if self.providers:
+                    self.providers.release_all(job["id"])
+                self._finish_job(
+                    project,
+                    job,
+                    error="Submission status is unknown. Check the ComfyUI queue before retrying.",
+                )
                 return project
             job.update(prompt_id=matching[1], state="running")
             self._sync_jobs(project)
@@ -1884,6 +1880,13 @@ class Workspace:
                 raise ValueError("Saved workflow snapshot not found for this stage.")
             snapshot = json.loads((directory / f"{snapshot_id}.json").read_text(encoding="utf-8"))
             api_graph = snapshot["graph"]
+            for raw_node in api_graph.values():
+                if isinstance(raw_node, dict) and raw_node.get("class_type") == "ScratchpadLLMPartner":
+                    node_inputs = raw_node.get("inputs") or {}
+                    if node_inputs.get("provider", "gemini") != "gemini" or (
+                        node_inputs.get("model") and node_inputs.get("model") not in studio_models.LLM_MODELS
+                    ):
+                        raise ValueError("This saved stage used a removed LLM provider and cannot be exported.")
             title = data.get("title") or snapshot.get("operation", "Scratchpad Graph")
             summary = data.get("summary") or f"Saved {snapshot.get('operation', 'stage')} workflow"
         else:

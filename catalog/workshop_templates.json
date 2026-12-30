@@ -550,31 +550,31 @@
       "start_mode": "sketch",
       "mode": "freeform",
       "advanced": true,
-      "description": "Zero-API-cost pipeline with local Ollama critique, local Canny edge extraction, and local Lanczos 2× upscaling.",
+      "description": "Zero-API-cost local pipeline with Canny edge extraction, 2× Lanczos upscaling, and a side-by-side comparison board.",
       "cards": [
-        {
-          "recipe_id": "llm-partner",
-          "endpoint": "ollama-local",
-          "prompt": "Critique the proportions, massing, and focal hierarchy of this architectural study.",
-          "link_from": "source",
-          "x": 400,
-          "y": 60
-        },
         {
           "recipe_id": "local-canny",
           "endpoint": null,
           "prompt": "",
           "link_from": "source",
           "x": 400,
-          "y": 420
+          "y": 60
         },
         {
           "recipe_id": "local-upscale",
           "endpoint": null,
           "prompt": "",
           "link_from": "source",
+          "x": 400,
+          "y": 400
+        },
+        {
+          "recipe_id": "compare",
+          "endpoint": null,
+          "prompt": "",
+          "link_from": [0, 1],
           "x": 780,
-          "y": 420
+          "y": 220
         }
       ]
     },

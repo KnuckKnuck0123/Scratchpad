@@ -1,4 +1,4 @@
-"""Scratchpad-owned ComfyUI adapters for Fal, Google Gemini, and OpenAI-compatible LLM models."""
+"""Scratchpad-owned ComfyUI adapters for Fal and Google Gemini models."""
 
 import base64
 import io
@@ -437,7 +437,7 @@ def node_classes(credentials, providers=None):
         def INPUT_TYPES(cls):
             return {
                 "required": {
-                    "provider": (["gemini", "llm"],),
+                    "provider": (["gemini"],),
                     "model": ("STRING", {"default": "gemini-2.5-flash"}),
                     "system_role": (list(SYSTEM_ROLE_PROMPTS),),
                     "prompt": ("STRING", {"multiline": True}),
@@ -454,63 +454,28 @@ def node_classes(credentials, providers=None):
         def think(self, provider, model, system_role, prompt, image=None):
             if providers is None:
                 raise ValueError("Provider registry is unavailable for ScratchpadLLMPartner.")
+            if provider != "gemini":
+                raise ValueError(f"Unsupported LLM provider: {provider}")
             prompt_id = executing_prompt_id()
             system_text = SYSTEM_ROLE_PROMPTS.get(system_role, SYSTEM_ROLE_PROMPTS["Prompt Director"])
-            if provider == "gemini":
-                key = providers.gemini_key(prompt_id)
-                model_id = (model or "gemini-2.5-flash").strip()
-                parts = [{"text": prompt}]
-                if image is not None:
-                    parts.append({"inlineData": {"mimeType": "image/png", "data": _tensor_to_png_b64(image)}})
-                body = {
-                    "systemInstruction": {"parts": [{"text": system_text}]},
-                    "contents": [{"role": "user", "parts": parts}],
-                }
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
-                payload = _post_json(url, body, {"x-goog-api-key": key})
-                candidates = payload.get("candidates") or []
-                content_parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-                texts = [part["text"] for part in content_parts if isinstance(part, dict) and isinstance(part.get("text"), str)]
-                result = "\n".join(texts).strip()
-                if not result:
-                    raise RuntimeError("Gemini returned an empty response.")
-                return (result,)
-            if provider == "llm":
-                cfg = providers.llm_config(prompt_id)
-                base_url = cfg["base_url"].rstrip("/")
-                chosen_model = (
-                    model.strip()
-                    if model and model.strip() not in ("ollama-local", "openai-compatible")
-                    else (cfg.get("model") or ("llama3.2" if cfg.get("source") == "ollama" else "gpt-4o-mini"))
-                )
-                if image is not None:
-                    user_content = [
-                        {"type": "text", "text": prompt},
-                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_tensor_to_png_b64(image)}"}},
-                    ]
-                else:
-                    user_content = prompt
-                body = {
-                    "model": chosen_model,
-                    "messages": [
-                        {"role": "system", "content": system_text},
-                        {"role": "user", "content": user_content},
-                    ],
-                }
-                headers = {"Authorization": f"Bearer {cfg['key']}"} if cfg.get("key") else {}
-                payload = _post_json(f"{base_url}/chat/completions", body, headers)
-                choices = payload.get("choices") or []
-                message = (choices[0].get("message") or {}) if choices else {}
-                content = message.get("content", "")
-                if isinstance(content, list):
-                    content = "\n".join(
-                        part.get("text", "") for part in content if isinstance(part, dict) and part.get("text")
-                    )
-                result = str(content).strip()
-                if not result:
-                    raise RuntimeError("The LLM endpoint returned an empty response.")
-                return (result,)
-            raise ValueError(f"Unsupported LLM provider: {provider}")
+            key = providers.gemini_key(prompt_id)
+            model_id = (model or "gemini-2.5-flash").strip()
+            parts = [{"text": prompt}]
+            if image is not None:
+                parts.append({"inlineData": {"mimeType": "image/png", "data": _tensor_to_png_b64(image)}})
+            body = {
+                "systemInstruction": {"parts": [{"text": system_text}]},
+                "contents": [{"role": "user", "parts": parts}],
+            }
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+            payload = _post_json(url, body, {"x-goog-api-key": key})
+            candidates = payload.get("candidates") or []
+            content_parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+            texts = [part["text"] for part in content_parts if isinstance(part, dict) and isinstance(part.get("text"), str)]
+            result = "\n".join(texts).strip()
+            if not result:
+                raise RuntimeError("Gemini returned an empty response.")
+            return (result,)
 
     class ScratchpadGeminiGenerate:
         CATEGORY = "Scratchpad"

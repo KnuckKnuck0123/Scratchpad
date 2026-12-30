@@ -1,7 +1,7 @@
 [project]
 name = "scratchpad-comfyui"
-description = "Open-source, Bring Your Own API Key, Glass Box creative canvas for ComfyUI Desktop with Live Scratchboard, Multi-Reference, Camera Angle, Outpaint, Relight, Video/Foley, 3DGS Splat viewer, Redline Markup, and 1-click Open in ComfyUI."
-version = "1.0.0-beta.5"
+description = "Open-source, Bring Your Own API Key, Glass Box creative canvas for ComfyUI Desktop with Live Scratchboard, Run Chain pipelines, Local Collage, Describe Image, Fal Worlds live WebRTC, 3DGS Splat viewer, Redline Markup, and 1-click Open in ComfyUI."
+version = "1.0.0-beta.6"
 license = { file = "LICENSE" }
 dependencies = ["fal-client>=0.7", "certifi"]
 

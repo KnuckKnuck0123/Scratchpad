@@ -34,10 +34,7 @@ from scratchpad_nodes import node_classes
 WEB_DIRECTORY = str(REPO / "web/comfy_extension")
 _INPUT_DIR = Path(folder_paths.get_input_directory())
 credentials = FalCredentials(legacy_config=COMFY_ROOT / "custom_nodes/fal-api/config.ini")
-providers = ProviderRegistry(
-    fal_credentials=credentials,
-    config_path=_INPUT_DIR / "edit_workspace" / ".scratchpad_providers.json",
-)
+providers = ProviderRegistry(fal_credentials=credentials)
 NODE_CLASS_MAPPINGS = node_classes(credentials, providers=providers)
 NODE_DISPLAY_NAME_MAPPINGS = {}
 workspace = Workspace(COMFY_ROOT, "http://127.0.0.1:8188",
@@ -191,15 +188,8 @@ def update_provider_settings(data):
         status = providers.configure_fal(key=data.get("key"), disconnect=disconnect)
     elif provider == "gemini":
         status = providers.configure_gemini(key=data.get("key"), disconnect=disconnect)
-    elif provider == "llm":
-        status = providers.configure_llm(
-            base_url=data.get("base_url"),
-            model=data.get("model"),
-            key=data.get("key"),
-            disconnect=disconnect,
-        )
     else:
-        raise ValueError("Choose a valid provider (fal, gemini, or llm).")
+        raise ValueError("Choose a valid provider (fal or gemini).")
     with LOCK:
         getattr(workspace, "_quotes", {}).clear()
     return status
@@ -225,7 +215,7 @@ async def provider_update(request):
             data = json.loads(await request.read())
         except (ValueError, UnicodeError):
             return web.json_response({"error": "Invalid Scratchpad provider request."}, status=400)
-        allowed_keys = {"provider", "key", "disconnect", "base_url", "model"}
+        allowed_keys = {"provider", "key", "disconnect"}
         if not isinstance(data, dict) or not set(data).issubset(allowed_keys) or "provider" not in data:
             raise ValueError("Invalid Scratchpad provider request.")
         status = await asyncio.to_thread(update_provider_settings, data)

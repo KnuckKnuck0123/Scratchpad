@@ -65,12 +65,16 @@ function materializeTemplateCards(template) {
       }
     }
 
+    const endpointValue = (def?.operation === "llm_partner" && ["ollama-local", "openai-compatible"].includes(card.endpoint))
+      ? (def?.endpoint || "gemini-2.5-flash")
+      : (card.endpoint || def?.endpoint);
+
     const item = {
       id,
       type: recipeType,
       input: inputValue,
       prompt: card.prompt ?? def?.prompt ?? "",
-      endpoint: card.endpoint || def?.endpoint,
+      endpoint: endpointValue,
       position: { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) },
     };
     if (card.title) item.title = card.title;
@@ -84,10 +88,7 @@ function materializeTemplateCards(template) {
     if (inputsValue) item.inputs = inputsValue;
     if (promptSourceValue) item.prompt_source = promptSourceValue;
     if (card.provider || def?.operation === "llm_partner") {
-      const inferredProvider = (card.endpoint === "ollama-local" || card.endpoint === "openai-compatible")
-        ? "llm"
-        : (def?.provider || "gemini");
-      item.provider = card.provider || inferredProvider;
+      item.provider = "gemini";
     }
     if (card.system_role || def?.system_roles?.length) {
       item.system_role = card.system_role || def.system_roles[0];

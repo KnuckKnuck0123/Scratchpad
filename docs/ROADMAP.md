@@ -6,35 +6,26 @@ An open-source, BYOK, **Glass Box ComfyUI-first** creative playground and altern
 
 ---
 
-## Shipped — `v1.0.0-beta.5`
+## Shipped in `v1.0.0-beta.6`
 
-Live on GitHub: [KnuckKnuck0123/Scratchpad](https://github.com/KnuckKnuck0123/Scratchpad) · [Release `v1.0.0-beta.5`](https://github.com/KnuckKnuck0123/Scratchpad/releases/tag/v1.0.0-beta.5)
+Live on GitHub: [KnuckKnuck0123/Scratchpad](https://github.com/KnuckKnuck0123/Scratchpad) · [Release `v1.0.0-beta.6`](https://github.com/KnuckKnuck0123/Scratchpad/releases/tag/v1.0.0-beta.6)
 
-### Capabilities in `v1.0.0-beta.5`
-- **Easy Cross-Platform Install & Registry CI:** 1-click Windows (`install.bat`) and Apple Silicon macOS (`install.command`) installers, ComfyUI Manager (`Install via Git URL`) + `pyproject.toml`, auto-detecting `tools/install_studio.py`, and `.github/workflows/publish.yml`.
-- **Live Scratchboard & Parallel Freeform Canvas (`beta.2`–`beta.5`):** Opens straight onto a persistent live Scratchboard with `Ctrl+V`/multi-drop image cards, `Prompt Node`, `Sticky Note`, `Section Frame`, Pan/Select marquee box (`H`/`V`), concurrent per-card cloud execution, **Architectural Daylight Light Mode**, and Dark Mode.
-- **Creative Core Suite & 1,478 Active Fal Endpoints:** `Image from References` (1–4 wired images, no camera lock), `Change Camera Angle`, `Expand / Outpaint`, `Relight`, `Sketch → Render`, `Generate from Scratch`, `Image Edit`, `Depth Map`, `Material ID Pass`, `Detect Elements`, `PBR Material Pack`, and 6-map `Extract PBR Maps`.
-- **Video Chaining, Foley & Interactive 3D / 3DGS Splats:** `Text to Video`, `Reference to Video` (1–4 images), `Still to video` (`FLUX 3 Max Keyframes`, `First→Last Frame`, `Muse Video 2`), `Video to Video / Extend`, `Add Sound / Foley`, free local `Extract Frame` (hover scrub slider) + `Join Video Clips`, Three.js `.glb` mesh viewer, and offline WebGL2 **3D Gaussian Splat (`.ply`)** viewer with **`Snapshot → Board`**.
-- **Daily-Driver Tools:** **On-Card Redline Markup** (`Pen`/`Arrow`/`Circle` → `Send → Edit`), **Fast Run** threshold (`$0.10`/`$0.25`/`$0.50`) + inline cost hints, and 1-click `2400px` **Pin-Up Contact Sheet PNG** export.
-- **BYOK Security & Glass Box:** Keys saved exclusively in Windows Credential Manager or macOS Keychain, stripped from `.scratchpad.zip` bundles, with 1-click **Open in ComfyUI** export on every card and Lightbox stage.
-
----
-
-## Immediate Next Milestones (Pre-Gemini)
-
-Focus on **chained pipelines ("Fuser Mode")** and **universal onboarding/distribution**:
-
-- **Track 1 — True Chained Pipelines ("Fuser Mode"):** Topological DAG execution (`Run Chain` / `Run to Here`) so wired multi-step flows (`Prompt → Image → Relight → Video → Add Foley`) execute end-to-end in one click; zero-cost local **Collage / Moodboard Compositor** node; and 1-click **`Describe Image → Shared Prompt`** right-click helper.
-- **Track 2 — Universal Non-Architecture Starter Templates & ComfyUI Registry:** Add creative non-architecture starter templates (*Moodboard → Hero*, *Product Turnaround → 3DGS Splat*, *Relight + Outpaint Trio*, *Video + Foley Reel*, *Redline Sketch → Pin-Up Sheet*), keep `fal_endpoint_catalog.json` fresh, and activate automated **ComfyUI Registry** publishing (`REGISTRY_ACCESS_TOKEN`).
-- **Live Desktop & Cross-Platform Smoke Verification:** Finish live end-to-end Desktop QA across Dark/Light Mode (including live `3DGS .ply` orbit + snapshot) and Apple Silicon macOS `install.command` checks.
+### Capabilities in `v1.0.0-beta.6`
+- **Chained Pipelines & Moodboards:** Topological `Run Chain` execution runs multi-wave wired pipelines in order with per-wave cost quotes. Includes the free local `Collage / Moodboard` compositor (`Grid`, `Row`, `Hero`, `Stack` layouts), `Describe Image` captioning into `Shared Prompt`, and 5 starter templates (*Moodboard → Hero*, *Product Turnaround → 3DGS Splat*, *Relight + Outpaint Trio*, *Video + Foley Reel*, and *Collage → Concept Render*).
+- **Fal Worlds (`Explore World (Live)`):** Offline-bundled WebRTC real-time world exploration through a localhost-only Keychain signaling proxy (`WASD`/Arrow D-pad, live Director prompt steering, `Snap → Card`, `.webm` recording, and a timed auto-stop guardrail).
+- **Architectural Minimalist UI & Streamlined Settings:** Refined Obsidian Dark and Architectural Daylight Light themes with dual-scale drafting grids, monospaced numeric readouts, vermilion active-run signals, complete Light Mode component parity, and simplified Settings (local Ollama integration removed).
+- **Easy Cross-Platform Install:** 1-click Windows (`install.bat`) and Apple Silicon macOS (`install.command`) installers, ComfyUI Manager (`Install via Git URL`), `pyproject.toml`, and auto-detecting `tools/install_studio.py`.
+- **Live Scratchboard & Parallel Freeform Canvas:** Opens onto a persistent live Scratchboard with `Ctrl+V` and multi-drop image cards, `Prompt Node`, `Sticky Note`, `Section Frame`, Pan/Select marquee box (`H`/`V`), and concurrent per-card cloud execution.
+- **Creative Core Suite & 1,478 Active Fal Endpoints:** `Image from References` (1 to 4 wired images), `Change Camera Angle`, `Expand / Outpaint`, `Relight`, `Sketch → Render`, `Generate from Scratch`, `Image Edit`, `Depth Map`, `Material ID Pass`, `Detect Elements`, `PBR Material Pack`, and 6-map `Extract PBR Maps`.
+- **Video Chaining, Foley & Interactive 3D / 3DGS Splats:** `Text to Video`, `Reference to Video`, `Still to video` (`FLUX 3 Max Keyframes`, `First→Last Frame`, `Muse Video 2`), `Video to Video / Extend`, `Add Sound / Foley`, free local `Extract Frame` + `Join Video Clips`, Three.js `.glb` mesh viewer, and offline WebGL2 3D Gaussian Splat (`.ply`) viewer with `Snapshot → Board`.
+- **Daily-Driver Tools & BYOK Security:** On-card Redline Markup (`Pen`, `Arrow`, `Circle` into `Send → Edit`), Fast Run threshold (`$0.10`/`$0.25`/`$0.50`), `2400px` Pin-Up Contact Sheet PNG export, OS Keychain key storage, and 1-click **Open in ComfyUI** graph export.
 
 ---
 
-## Phase 1 — `v1.1` First-Class Google Gemini Suite (and Pause Ollama)
+## Phase 1 (`v1.1`): First-Class Google Gemini Suite
 
-Promote **Google Gemini (AI Studio BYOK)** to a first-class cloud provider alongside Fal.ai, and **pause / axe Ollama** to keep Settings and node shelves clean for workshops.
+Promote **Google Gemini (AI Studio BYOK)** to a first-class cloud provider alongside Fal.ai. (Local Ollama support was removed in `v1.0.0-beta.6` to keep Settings and workshop templates focused.)
 
-- **Axe Ollama (Deferred):** Remove active Ollama clutter from Settings tabs and workshop templates so users aren't confused configuring local LLM servers (revisit only if explicitly requested later).
 - **Gemini Settings First-Class Card:** Promote Google AI Studio BYOK alongside Fal in **Settings** (`MacKeyStore` / `WindowsKeyStore`, header `.key-dot` indicator, direct AI Studio key verification).
 - **Gemini LLM Card (Multimodal Thinking Partner):**
   - Input: optional connected image(s) / sketch + creative role preset (`Prompt Director`, `Creative Critique`, `Style & Material Palette`, `Sketch-to-Prompt`) + custom question/prompt.
